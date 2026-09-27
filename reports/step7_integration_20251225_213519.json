@@ -1,0 +1,55 @@
+{
+  "test_date": "2025-12-25T21:35:16.661819",
+  "server_path": "src/server.py",
+  "server_name": "RiboDiffusion",
+  "tests": {
+    "server_startup": {
+      "status": "failed",
+      "timestamp": "2025-12-25T21:35:16.695184",
+      "error": "  File \"<string>\", line 1\nSyntaxError: 'await' outside function\n",
+      "stdout": "",
+      "return_code": 1
+    },
+    "tool_listing": {
+      "status": "failed",
+      "timestamp": "2025-12-25T21:35:16.723937",
+      "error": "  File \"<string>\", line 1\n    import sys, asyncio; sys.path.insert(0, '.'); from src.server import mcp; async def main(): tools = await mcp.get_tools(); print(json.dumps(list(tools.keys()))); asyncio.run(main())\n                                                                              ^^^^^\nSyntaxError: invalid syntax\n",
+      "return_code": 1
+    },
+    "example_data": {
+      "status": "passed",
+      "timestamp": "2025-12-25T21:35:16.724146",
+      "examples_dir": "examples/data",
+      "files_found": 2,
+      "file_types": [
+        ".fasta",
+        ".pdb"
+      ]
+    },
+    "sync_tool_execution": {
+      "status": "partial",
+      "timestamp": "2025-12-25T21:35:17.884455",
+      "tools_tested": 2,
+      "successes": 0,
+      "errors": 2,
+      "error_details": [
+        "TOOL_ERROR: get_example_data 'coroutine' object has no attribute 'func'",
+        "TOOL_ERROR: validate_pdb_file 'coroutine' object has no attribute 'func'"
+      ]
+    },
+    "job_management": {
+      "status": "failed",
+      "timestamp": "2025-12-25T21:35:19.035042",
+      "error": "Traceback (most recent call last):\n  File \"<string>\", line 1, in <module>\nAttributeError: 'coroutine' object has no attribute 'func'\nsys:1: RuntimeWarning: coroutine 'FastMCP.get_tool' was never awaited\n",
+      "stdout": ""
+    }
+  },
+  "issues": [],
+  "summary": {
+    "total_tests": 5,
+    "passed": 1,
+    "failed": 4,
+    "pass_rate": "20.0%",
+    "ready_for_production": false
+  }
+}

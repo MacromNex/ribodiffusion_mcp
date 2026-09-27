@@ -1,0 +1,45 @@
+{
+  "pdb_id": "R1107",
+  "original_sequence": "GGGGGCCACAGCAGAAGCGUUCACGUCGCAGCCCCUGUCAGCCAUUGCACUCCGGCUGCGAAUUCUGCU",
+  "generated_sequences": [
+    "CUACCUAACGCCCCUAUUUCGAGUUGGGUUAAUGGAUAACCCGUUUUCGGCGCUCUUACACCAACGUAU",
+    "GGGAGAGUUCUCUAUCCGAUGUUGGGGGUGACGGUGGGUGCUCUGCUAGUAUAGCAUGAUUUAAACAAA"
+  ],
+  "recovery_rates": [
+    0.2028985507246377,
+    0.2028985507246377
+  ],
+  "average_recovery_rate": 0.2028985507246377,
+  "structure_stats": {
+    "num_residues": 69,
+    "avg_distance": 29.35007781435665,
+    "max_distance": 72.60424041748047
+  },
+  "config_used": {
+    "device": "cpu",
+    "seed": 42,
+    "data": {
+      "num_posenc": 16,
+      "num_rbf": 16,
+      "knn_num": 30,
+      "seq_centered": true
+    },
+    "eval": {
+      "n_samples": 2,
+      "sampling_steps": 50
+    },
+    "sde": {
+      "schedule": "VP",
+      "continuous_beta_0": 0.1,
+      "continuous_beta_1": 20.0
+    },
+    "model": {
+      "ema_decay": 0.9999
+    },
+    "output": {
+      "save_fasta": true,
+      "include_recovery_rate": true,
+      "verbose": true
+    }
+  }
+}

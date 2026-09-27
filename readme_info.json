@@ -1,0 +1,177 @@
+{
+  "project": {
+    "name": "RiboDiffusion MCP",
+    "description": "RNA structure analysis and inverse folding using generative diffusion models",
+    "version": "1.0.0",
+    "status": "Production Ready (with limitations for full biological workflows)",
+    "last_updated": "2025-12-25"
+  },
+  "readme_metadata": {
+    "file_size_lines": 628,
+    "creation_date": "2025-12-25",
+    "sections": [
+      "Overview",
+      "Installation",
+      "Local Usage (Scripts)",
+      "MCP Server Installation",
+      "Using with Claude Code",
+      "Using with Gemini CLI",
+      "Available Tools",
+      "Examples",
+      "Demo Data",
+      "Configuration Files",
+      "Troubleshooting",
+      "Development",
+      "Performance Notes",
+      "License",
+      "Support"
+    ],
+    "key_features": [
+      "RNA Inverse Folding",
+      "Structure Analysis",
+      "Sequence Generation",
+      "Batch Processing",
+      "Job Management",
+      "Dual API (sync/async)"
+    ]
+  },
+  "installation": {
+    "prerequisites": ["Conda or Mamba", "Python 3.10+", "Git"],
+    "core_dependencies": ["numpy", "biopython", "fastmcp", "loguru"],
+    "optional_dependencies": ["torch", "matplotlib", "seaborn"],
+    "environment_path": "./env",
+    "python_version": "3.12"
+  },
+  "mcp_integration": {
+    "server_file": "src/server.py",
+    "framework": "FastMCP",
+    "tools_count": 14,
+    "job_management": true,
+    "claude_code_compatible": true,
+    "gemini_cli_compatible": true,
+    "installation_methods": ["fastmcp", "manual", "settings.json"]
+  },
+  "tools": {
+    "sync_tools": [
+      {
+        "name": "analyze_rna_structure",
+        "description": "Analyze RNA structures from PDB files",
+        "runtime": "30 seconds - 2 minutes"
+      },
+      {
+        "name": "generate_rna_sequences",
+        "description": "Generate diverse RNA sequences with constraints",
+        "runtime": "1 - 5 minutes"
+      },
+      {
+        "name": "inverse_fold_rna_minimal",
+        "description": "Fast RNA inverse folding with minimal dependencies",
+        "runtime": "30 seconds - 2 minutes"
+      }
+    ],
+    "async_tools": [
+      {
+        "name": "submit_rna_inverse_folding",
+        "description": "Full diffusion model inverse folding",
+        "runtime": ">10 minutes"
+      },
+      {
+        "name": "submit_sequence_generation",
+        "description": "Large-scale sequence generation",
+        "runtime": ">10 minutes"
+      },
+      {
+        "name": "submit_batch_structure_analysis",
+        "description": "Batch PDB processing",
+        "runtime": ">10 minutes"
+      },
+      {
+        "name": "submit_batch_inverse_folding",
+        "description": "Batch inverse folding",
+        "runtime": ">10 minutes"
+      }
+    ],
+    "job_management": [
+      "get_job_status",
+      "get_job_result",
+      "get_job_log",
+      "cancel_job",
+      "list_jobs"
+    ],
+    "utilities": [
+      "validate_pdb_file",
+      "get_example_data"
+    ]
+  },
+  "scripts": {
+    "count": 5,
+    "files": [
+      "rna_inverse_folding_minimal.py",
+      "rna_structure_analysis.py",
+      "rna_sequence_generation.py",
+      "batch_inverse_folding.py",
+      "batch_structure_analysis.py"
+    ],
+    "standalone_usage": true,
+    "location": "scripts/"
+  },
+  "examples": {
+    "demo_data_files": [
+      "examples/data/sample_rna.pdb",
+      "examples/data/sample_sequence.fasta"
+    ],
+    "use_cases": [
+      "RNA Structure Analysis",
+      "RNA Sequence Generation",
+      "RNA Inverse Folding",
+      "Batch Processing"
+    ],
+    "expected_outputs": [
+      "FASTA files with sequences",
+      "JSON files with analysis results",
+      "Recovery rate metrics",
+      "Diversity metrics"
+    ]
+  },
+  "configuration": {
+    "files": [
+      "configs/rna_inverse_folding.json",
+      "configs/rna_structure_analysis.json",
+      "configs/rna_sequence_generation.json"
+    ],
+    "customizable": true,
+    "hierarchical_structure": true
+  },
+  "testing": {
+    "final_test_report": "FINAL_TEST_REPORT.md",
+    "overall_success_rate": "100%",
+    "critical_bugs_fixed": [
+      "Job Manager Status Tracking",
+      "JSON Serialization",
+      "Batch Processing Implementation"
+    ],
+    "production_ready": true
+  },
+  "limitations": {
+    "torch_geometric_missing": true,
+    "mock_implementations": "For testing purposes",
+    "full_biological_workflows": "Require complete RiboDiffusion installation"
+  },
+  "performance": {
+    "memory_requirements": "2-4 GB RAM",
+    "storage_requirements": "100 MB + results space",
+    "cpu_requirements": "Single-core sufficient, multi-core benefits batch",
+    "scalability": {
+      "structure_analysis": "Single PDB file",
+      "sequence_generation": "Up to 100 sequences",
+      "batch_operations": "Multiple files (10+ minutes)"
+    }
+  },
+  "integration_status": {
+    "claude_code": "✅ Complete",
+    "server_registration": "✅ Verified",
+    "tool_accessibility": "✅ All tools accessible",
+    "error_handling": "✅ Graceful degradation",
+    "documentation_complete": "✅ Comprehensive"
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "pdb_id": "sample_rna",
+  "original_sequence": "AU",
+  "generated_sequences": [
+    "CU",
+    "AC"
+  ],
+  "recovery_rates": [
+    0.5,
+    0.5
+  ],
+  "average_recovery_rate": 0.5,
+  "structure_stats": {
+    "num_residues": 2,
+    "avg_distance": 6.090691566467285,
+    "max_distance": 6.090691566467285
+  },
+  "config_used": {
+    "device": "cpu",
+    "seed": 42,
+    "data": {
+      "num_posenc": 16,
+      "num_rbf": 16,
+      "knn_num": 30,
+      "seq_centered": true
+    },
+    "eval": {
+      "n_samples": 2,
+      "sampling_steps": 50
+    },
+    "sde": {
+      "schedule": "VP",
+      "continuous_beta_0": 0.1,
+      "continuous_beta_1": 20.0
+    },
+    "model": {
+      "ema_decay": 0.9999
+    },
+    "output": {
+      "save_fasta": true,
+      "include_recovery_rate": true,
+      "verbose": true
+    }
+  }
+}

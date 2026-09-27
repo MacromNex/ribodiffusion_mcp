@@ -1,0 +1,71 @@
+{
+  "description": "Configuration for RNA sequence generation with diversity analysis",
+  "version": "1.0",
+
+  "generation": {
+    "num_sequences": 10,
+    "sequence_length": 50,
+    "min_length": 10,
+    "max_length": 200,
+    "seed": 42
+  },
+
+  "composition": {
+    "nucleotide_frequencies": {
+      "A": 0.25,
+      "G": 0.25,
+      "C": 0.25,
+      "U": 0.25
+    },
+    "gc_content_target": 0.5,
+    "gc_tolerance": 0.1,
+    "avoid_homopolymers": true,
+    "max_homopolymer_length": 4
+  },
+
+  "constraints": {
+    "enforce_secondary_structure": false,
+    "target_structure": null,
+    "structure_weight": 0.5,
+    "minimum_stem_length": 4,
+    "maximum_loop_length": 10
+  },
+
+  "diversity": {
+    "compute_diversity": true,
+    "diversity_metrics": [
+      "hamming",
+      "edit_distance",
+      "gc_variance"
+    ],
+    "minimum_diversity": 0.3,
+    "ensure_uniqueness": true
+  },
+
+  "analysis": {
+    "compute_properties": true,
+    "predict_folding": false,
+    "thermodynamic_analysis": false,
+    "validate_sequences": true
+  },
+
+  "validation": {
+    "check_nucleotide_validity": true,
+    "check_length_bounds": true,
+    "check_composition_constraints": true,
+    "warn_on_low_complexity": true
+  },
+
+  "output": {
+    "save_fasta": true,
+    "save_json": true,
+    "save_analysis": true,
+    "include_metadata": true,
+    "fasta_prefix": "generated_seq"
+  },
+
+  "logging": {
+    "level": "INFO",
+    "include_timestamps": true
+  }
+}

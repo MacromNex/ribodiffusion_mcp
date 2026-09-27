@@ -1,0 +1,53 @@
+{
+  "description": "Configuration for RNA structure analysis",
+  "version": "1.0",
+
+  "analysis": {
+    "compute_distances": true,
+    "compute_angles": true,
+    "compute_torsions": true,
+    "compute_secondary_structure": true,
+    "compute_contacts": true
+  },
+
+  "structure": {
+    "max_distance": 20.0,
+    "contact_threshold": 4.5,
+    "backbone_atoms": ["C4'", "C1'", "P"],
+    "base_atoms": {
+      "A": "N9",
+      "G": "N9",
+      "C": "N1",
+      "U": "N1",
+      "T": "N1"
+    }
+  },
+
+  "output": {
+    "save_coordinates": true,
+    "save_distances": true,
+    "save_statistics": true,
+    "save_plots": false,
+    "create_subdirs": true
+  },
+
+  "processing": {
+    "remove_water": true,
+    "remove_hetero": false,
+    "chain_selection": null,
+    "validate_rna": true
+  },
+
+  "thresholds": {
+    "min_residues": 1,
+    "max_distance_for_analysis": 50.0,
+    "angle_tolerance": 0.1,
+    "coordinate_precision": 3
+  },
+
+  "logging": {
+    "level": "INFO",
+    "include_timestamps": true,
+    "log_file": null
+  }
+}

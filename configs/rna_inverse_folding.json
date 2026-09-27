@@ -1,0 +1,57 @@
+{
+  "description": "Configuration for RNA inverse folding using RiboDiffusion",
+  "version": "1.0",
+
+  "device": {
+    "use_cuda_if_available": true,
+    "fallback_to_cpu": true
+  },
+
+  "random_seed": 42,
+
+  "data_processing": {
+    "seq_centered": true,
+    "radius": 4.5,
+    "top_k": 10,
+    "num_rbf": 16,
+    "num_posenc": 16,
+    "knn_num": 10
+  },
+
+  "sde_parameters": {
+    "schedule": "cosine",
+    "continuous_beta_0": 0.1,
+    "continuous_beta_1": 20.0
+  },
+
+  "sampling": {
+    "method": "ancestral",
+    "steps": 200,
+    "n_samples": 1,
+    "sampling_steps": 50
+  },
+
+  "model": {
+    "ema_decay": 0.999,
+    "pred_data": true,
+    "self_cond": true,
+    "name": "GVPTransCond"
+  },
+
+  "evaluation": {
+    "cond_scale": -1.0,
+    "dynamic_threshold": false,
+    "dynamic_thresholding_percentile": 0.95
+  },
+
+  "output": {
+    "save_fasta": true,
+    "save_json": true,
+    "create_subdirs": true
+  },
+
+  "logging": {
+    "level": "INFO",
+    "include_timestamps": true
+  }
+}
