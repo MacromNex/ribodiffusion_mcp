@@ -1,6 +1,11 @@
 # RiboDiffusion MCP
 
-> RNA structure analysis and inverse folding using generative diffusion models
+> RNA structure analysis, sequence generation, and a heuristic inverse-folding demo
+
+The trained RiboDiffusion diffusion model is **not bundled** with this repository.
+The asynchronous `submit_rna_inverse_folding` path requires an external official
+checkout and `ckpts/exp_inf.pth`; it reports `unavailable` rather than returning
+random sequences when the checkpoint is absent.
 
 ## Table of Contents
 - [Overview](#overview)
@@ -29,14 +34,8 @@ RiboDiffusion MCP provides RNA structure analysis, sequence generation, and inve
 ```
 ./
 ├── README.md                           # This file
-├── env/                                # Conda environment
-├── repo/RiboDiffusion/                 # Original RiboDiffusion repository
-│   ├── main.py                         # Main inference entry point
-│   ├── run_lib.py                      # Core inference functions
-│   ├── configs/                        # Configuration files
-│   ├── datasets/                       # Data processing utilities
-│   ├── models/                         # Model architectures
-│   └── example/                        # Example data and results
+├── env/                                # Local Python environment
+├── repo/RiboDiffusion/                 # Optional external official checkout
 ├── examples/                           # MCP examples and demos
 │   ├── scripts/                        # Standalone Python scripts
 │   │   ├── analyze_rna_structure.py    # RNA structure analysis
@@ -71,7 +70,7 @@ bash quick_setup.sh
 This will automatically:
 - Create a Python 3.10 conda/mamba environment
 - Install core MCP and scientific packages
-- Install PyTorch, PyTorch Geometric, and ESM
+- Install PyTorch, PyTorch Geometric extension wheels, and ESM
 - Install all required dependencies
 
 ### Manual Installation (Alternative)
@@ -90,7 +89,8 @@ pip install biopython scipy ml_collections absl-py dm-tree
 
 # Install PyTorch ecosystem (CPU version)
 pip install torch==2.9.1+cpu torchvision --index-url https://download.pytorch.org/whl/cpu
-pip install torch-geometric
+pip install torch-geometric torch-cluster torch-scatter \
+  -f https://data.pyg.org/whl/torch-2.9.0+cpu.html
 
 # Install ESM (protein/RNA language model)
 pip install fair-esm
@@ -138,9 +138,9 @@ python scripts/rna_inverse_folding_minimal.py \
 
 **Parameters:**
 - Input: PDB file with RNA structure (required)
-- `--n-samples`: Number of sequence samples to generate (default: 1)
-- `--output-dir`: Output directory for results (default: current directory)
-- `--temperature`: Sampling temperature for diversity (default: 1.0)
+- `--n-samples`: Number of sequence samples to generate (default: 3)
+- `--output-dir`: Output directory for results
+- `--temperature`: Heuristic sampling temperature (default: 1.0)
 - `--config`: Configuration file (optional)
 - `--verbose`: Detailed logging
 
@@ -158,7 +158,8 @@ python scripts/rna_structure_analysis.py \
 - `--output-dir`: Output directory for analysis results
 - `--chain`: Specific chain to analyze (default: all chains)
 - `--config`: Configuration file for analysis parameters
-- `--compute-contacts`: Whether to compute inter-residue contacts (default: True)
+- `--compute-contacts` / `--no-compute-contacts`: Toggle contact analysis
+- `--compute-secondary-structure`: Returns an explicit unsupported error
 
 #### RNA Sequence Generation
 
@@ -206,8 +207,8 @@ Add to `~/.claude/settings.json`:
 {
   "mcpServers": {
     "RiboDiffusion": {
-      "command": "/home/xux/Desktop/NucleicMCP/NucleicMCP/tool-mcps/ribodiffusion_mcp/env/bin/python",
-      "args": ["/home/xux/Desktop/NucleicMCP/NucleicMCP/tool-mcps/ribodiffusion_mcp/src/server.py"]
+      "command": "/absolute/path/to/ribodiffusion_mcp/env/bin/python",
+      "args": ["/absolute/path/to/ribodiffusion_mcp/src/server.py"]
     }
   }
 }
@@ -283,8 +284,8 @@ Add to `~/.gemini/settings.json`:
 {
   "mcpServers": {
     "RiboDiffusion": {
-      "command": "/home/xux/Desktop/NucleicMCP/NucleicMCP/tool-mcps/ribodiffusion_mcp/env/bin/python",
-      "args": ["/home/xux/Desktop/NucleicMCP/NucleicMCP/tool-mcps/ribodiffusion_mcp/src/server.py"]
+      "command": "/absolute/path/to/ribodiffusion_mcp/env/bin/python",
+      "args": ["/absolute/path/to/ribodiffusion_mcp/src/server.py"]
     }
   }
 }
@@ -345,67 +346,10 @@ These tools return a job_id for tracking (> 10 minutes):
 
 ---
 
-## Verified Examples
+## Example Scripts
 
-These examples have been tested and verified to work:
-
-### Example 1: RNA Structure Analysis (Simplified)
-```bash
-# Activate environment (use system python if conda issues)
-python3 examples/scripts/analyze_rna_structure_simple.py examples/data/R1107.pdb
-
-# With output file
-python3 examples/scripts/analyze_rna_structure_simple.py examples/data/R1107.pdb --output analysis_results.json
-
-# With specific chain selection
-python3 examples/scripts/analyze_rna_structure_simple.py examples/data/R1107.pdb --chain A --output analysis_results.json
-
-# Expected output: analysis_results.json with structure metrics
-# - Sequence length: 69 residues
-# - Radius of gyration: ~22.16 Å
-# - Predicted base pairs: ~20
-# - Execution time: ~0.02 seconds
-```
-
-### Example 2: RNA Sequence Generation
-```bash
-# Generate 10 sequences of length 50
-python3 examples/scripts/generate_rna_sequences.py --num_sequences 10 --length 50
-
-# With specific GC content and output
-python3 examples/scripts/generate_rna_sequences.py --num_sequences 10 --length 100 --gc_content 0.6 --output sequences
-
-# Expected output: sequences.json + sequences.fasta files
-# - 10 unique RNA sequences
-# - 100% diversity ratio
-# - GC content: 60% ± 5%
-# - Execution time: ~0.01 seconds
-```
-
-### Example 3: RNA Inverse Folding (Simplified)
-```bash
-# Generate 3 sequences from structure
-python3 examples/scripts/inverse_fold_rna_simple.py examples/data/R1107.pdb --n_samples 3
-
-# With different temperature and output
-python3 examples/scripts/inverse_fold_rna_simple.py examples/data/R1107.pdb --n_samples 5 --temperature 1.5 --output results.json
-
-# Expected output: results.json with generated sequences
-# - 5 unique sequences
-# - Recovery rates: 15-40% typical
-# - 100% diversity ratio
-# - Execution time: ~0.02 seconds
-```
-
-## Working Scripts Summary
-
-| Script | Status | Dependencies | Performance |
-|--------|--------|-------------|-------------|
-| `analyze_rna_structure_simple.py` | ✅ Working | biopython, numpy | ~0.02s |
-| `generate_rna_sequences.py` | ✅ Working | numpy, standard library | ~0.01s |
-| `inverse_fold_rna_simple.py` | ✅ Working | biopython, numpy | ~0.02s |
-
-**Note**: Original scripts with torch_cluster dependencies have been replaced with simplified versions for better compatibility.
+The supported interfaces are under `scripts/`. Files under `examples/scripts/`
+are legacy demonstrations and are not covered by the MCP tool contract.
 
 ---
 
@@ -486,8 +430,8 @@ Run inverse_fold_rna_minimal on @examples/data/sample_rna.pdb with n_samples=5 a
 **Using Script:**
 ```bash
 python scripts/batch_structure_analysis.py \
-  examples/data/ \
-  --pattern "*.pdb" \
+  --input-file examples/data/sample_rna.pdb \
+  --input-file examples/data/R1107.pdb \
   --output-dir results/batch_analysis
 ```
 
@@ -690,11 +634,11 @@ Based on RiboDiffusion research project. See original repository for licensing d
 
 For issues with:
 - **MCP Integration**: Check troubleshooting section above
-- **Original RiboDiffusion**: See [RiboDiffusion repository](https://github.com/BoHuangLab/RiboDiffusion)
+- **Original RiboDiffusion**: See [RiboDiffusion repository](https://github.com/ml4bio/RiboDiffusion)
 - **FastMCP**: See [FastMCP documentation](https://github.com/jlowin/fastmcp)
 
 ## Version
 
 **Version**: 1.0.0
 **Last Updated**: 2025-12-25
-**Status**: Production Ready (with limitations for full biological workflows)
+**Status**: Audit-fixed development build; real-model L3 not verified.

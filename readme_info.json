@@ -3,8 +3,8 @@
     "name": "RiboDiffusion MCP",
     "description": "RNA structure analysis and inverse folding using generative diffusion models",
     "version": "1.0.0",
-    "status": "Production Ready (with limitations for full biological workflows)",
-    "last_updated": "2025-12-25"
+    "status": "Development / audit-fixed; not production validated",
+    "last_updated": "2026-10-28"
   },
   "readme_metadata": {
     "file_size_lines": 628,
@@ -36,11 +36,26 @@
     ]
   },
   "installation": {
-    "prerequisites": ["Conda or Mamba", "Python 3.10+", "Git"],
-    "core_dependencies": ["numpy", "biopython", "fastmcp", "loguru"],
-    "optional_dependencies": ["torch", "matplotlib", "seaborn"],
+    "prerequisites": [
+      "Conda or Mamba",
+      "Python 3.10+",
+      "Git"
+    ],
+    "core_dependencies": [
+      "numpy",
+      "biopython",
+      "fastmcp",
+      "torch",
+      "torch-geometric",
+      "torch-cluster",
+      "torch-scatter"
+    ],
+    "optional_dependencies": [
+      "matplotlib",
+      "seaborn"
+    ],
     "environment_path": "./env",
-    "python_version": "3.12"
+    "python_version": "3.10"
   },
   "mcp_integration": {
     "server_file": "src/server.py",
@@ -49,7 +64,11 @@
     "job_management": true,
     "claude_code_compatible": true,
     "gemini_cli_compatible": true,
-    "installation_methods": ["fastmcp", "manual", "settings.json"]
+    "installation_methods": [
+      "fastmcp",
+      "manual",
+      "settings.json"
+    ]
   },
   "tools": {
     "sync_tools": [
@@ -144,18 +163,15 @@
   },
   "testing": {
     "final_test_report": "FINAL_TEST_REPORT.md",
-    "overall_success_rate": "100%",
-    "critical_bugs_fixed": [
-      "Job Manager Status Tracking",
-      "JSON Serialization",
-      "Batch Processing Implementation"
-    ],
-    "production_ready": true
+    "overall_success_rate": "not established",
+    "production_ready": false,
+    "l3_status": "BLOCKED_MISSING_CHECKPOINT"
   },
   "limitations": {
-    "torch_geometric_missing": true,
-    "mock_implementations": "For testing purposes",
-    "full_biological_workflows": "Require complete RiboDiffusion installation"
+    "checkpoint_not_bundled": true,
+    "mock_implementations": "minimal inverse folding is heuristic and explicitly labelled",
+    "secondary_structure": "not implemented",
+    "host_cli": "not verified"
   },
   "performance": {
     "memory_requirements": "2-4 GB RAM",
@@ -168,10 +184,10 @@
     }
   },
   "integration_status": {
-    "claude_code": "✅ Complete",
-    "server_registration": "✅ Verified",
-    "tool_accessibility": "✅ All tools accessible",
-    "error_handling": "✅ Graceful degradation",
-    "documentation_complete": "✅ Comprehensive"
+    "claude_code": "NOT_TESTED",
+    "gemini_cli": "NOT_TESTED",
+    "server_registration": "NOT_TESTED",
+    "tool_accessibility": "stdio verified",
+    "documentation_complete": "updated from audited behavior"
   }
 }
