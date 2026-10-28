@@ -98,9 +98,9 @@ pip install fair-esm
 
 ### Optional Dependencies
 
-For full functionality (advanced features):
+Visualization libraries can be installed for downstream analysis, but this
+repository does not currently implement plot generation:
 ```bash
-# For visualization (optional)
 pip install matplotlib seaborn
 ```
 
