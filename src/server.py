@@ -109,7 +109,7 @@ def analyze_rna_structure(
     chain: Optional[str] = None,
     output_file: Optional[str] = None,
     compute_contacts: bool = True,
-    compute_secondary_structure: bool = True
+    compute_secondary_structure: bool = False
 ) -> dict:
     """
     Analyze RNA structure from PDB file (fast operation).
@@ -137,11 +137,15 @@ def analyze_rna_structure(
 
         # Import and run the analysis
         from rna_structure_analysis import analyze_rna_structure
+        from rna_structure_analysis import get_default_config as structure_config
 
         result = analyze_rna_structure(
             pdb_file=pdb_file,
             chain_id=chain,
-            output_dir=output_file
+            output_dir=output_file,
+            config=structure_config(),
+            compute_contacts=compute_contacts,
+            compute_secondary_structure=compute_secondary_structure,
         )
 
         # Import numpy for JSON conversion
@@ -162,8 +166,7 @@ def analyze_rna_structure(
             else:
                 return obj
 
-        converted_result = convert_for_json(result)
-        return {"status": "success", **converted_result}
+        return convert_for_json(result)
     except FileNotFoundError as e:
         return {"status": "error", "error": f"File not found: {e}"}
     except ValueError as e:
@@ -199,43 +202,17 @@ def generate_rna_sequences(
     """
     try:
         # Import the script's main function
-        from rna_sequence_generation import generate_rna_sequences
+        from rna_sequence_generation import generate_rna_sequences, get_default_config
 
-        # Create configuration for the script
-        config = {
-            "generation": {
-                "num_sequences": num_sequences,
-                "sequence_length": sequence_length,
-                "seed": 42
-            },
-            "composition": {
-                "nucleotide_frequencies": nucleotide_frequencies or {
-                    "A": 0.25, "G": 0.25, "C": 0.25, "U": 0.25
-                },
-                "gc_content_target": 0.5,
-                "gc_tolerance": 0.1,
-                "avoid_homopolymers": True,
-                "max_homopolymer_length": 4
-            },
-            "diversity": {
-                "compute_diversity": True,
-                "diversity_metrics": ["hamming", "edit_distance", "gc_variance"],
-                "minimum_diversity": 0.3,
-                "ensure_uniqueness": True
-            },
-            "analysis": {
-                "compute_properties": True,
-                "predict_folding": False,
-                "thermodynamic_analysis": False,
-                "validate_sequences": True
-            },
-            "output": {
-                "save_fasta": True,
-                "save_json": True,
-                "save_analysis": True,
-                "include_metadata": True
-            }
-        }
+        if not isinstance(num_sequences, int) or not 1 <= num_sequences <= 10000:
+            return {"status": "error", "error": "num_sequences must be between 1 and 10000"}
+        if not isinstance(sequence_length, int) or not 1 <= sequence_length <= 10000:
+            return {"status": "error", "error": "sequence_length must be between 1 and 10000"}
+        config = get_default_config()
+        config["generation"]["num_sequences"] = num_sequences
+        config["generation"]["sequence_length"] = sequence_length
+        if nucleotide_frequencies is not None:
+            config["composition"]["nucleotide_frequencies"] = nucleotide_frequencies
 
         result = generate_rna_sequences(
             output_dir=output_file,
@@ -260,8 +237,7 @@ def generate_rna_sequences(
             else:
                 return obj
 
-        converted_result = convert_for_json(result)
-        return {"status": "success", **converted_result}
+        return convert_for_json(result)
     except ValueError as e:
         return {"status": "error", "error": f"Invalid parameters: {e}"}
     except Exception as e:
@@ -302,13 +278,15 @@ def inverse_fold_rna_minimal(
         config = get_default_config()
         config['eval']['n_samples'] = n_samples
         config['seed'] = 42  # For reproducibility
+        config['sampling'] = {**config.get('sampling', {}), 'temperature': temperature}
 
         result = run_rna_inverse_folding(
             pdb_file=pdb_file,
             config=config,
-            output_dir=output_file
+            output_dir=output_file,
+            temperature=temperature,
         )
-        return {"status": "success", **result}
+        return result
     except FileNotFoundError as e:
         return {"status": "error", "error": f"PDB file not found: {e}"}
     except Exception as e:
@@ -352,7 +330,12 @@ def submit_rna_inverse_folding(
         submit_rna_inverse_folding("examples/data/complex_rna.pdb", n_samples=10)
     """
     script_path = str(SCRIPTS_DIR / "rna_inverse_folding.py")
-
+    cli_args = [
+        pdb_file,
+        "--n-samples", str(n_samples),
+        "--sampling-steps", str(sampling_steps),
+        "--device", device,
+    ]
     return job_manager.submit_job(
         script_path=script_path,
         args={
@@ -362,7 +345,9 @@ def submit_rna_inverse_folding(
             "sampling_steps": sampling_steps,
             "device": device
         },
-        job_name=job_name or f"inverse_fold_{Path(pdb_file).stem}"
+        job_name=job_name or f"inverse_fold_{Path(pdb_file).stem}",
+        cli_args=cli_args,
+        output_dir=output_dir,
     )
 
 @mcp.tool()
@@ -399,7 +384,8 @@ def submit_sequence_generation(
             "sequence_length": sequence_length,
             "output_dir": output_dir
         },
-        job_name=job_name or f"seq_gen_{num_sequences}_seqs"
+        job_name=job_name or f"seq_gen_{num_sequences}_seqs",
+        output_dir=output_dir,
     )
 
 @mcp.tool()
@@ -428,17 +414,17 @@ def submit_batch_structure_analysis(
         submit_batch_structure_analysis(["struct1.pdb", "struct2.pdb", "struct3.pdb"])
     """
     script_path = str(SCRIPTS_DIR / "batch_structure_analysis.py")
-
-    # Convert list to comma-separated string for CLI
-    inputs_str = ",".join(input_files)
-
+    cli_args = []
+    for input_file in input_files:
+        cli_args.extend(["--input-file", input_file])
     return job_manager.submit_job(
         script_path=script_path,
         args={
-            "batch_input": inputs_str,
             "output_dir": output_dir
         },
-        job_name=job_name or f"batch_analysis_{len(input_files)}_files"
+        job_name=job_name or f"batch_analysis_{len(input_files)}_files",
+        cli_args=cli_args,
+        output_dir=output_dir,
     )
 
 @mcp.tool()
@@ -469,18 +455,19 @@ def submit_batch_inverse_folding(
         submit_batch_inverse_folding(["rna1.pdb", "rna2.pdb"], n_samples=5)
     """
     script_path = str(SCRIPTS_DIR / "batch_inverse_folding.py")
-
-    # Convert list to comma-separated string for CLI
-    inputs_str = ",".join(input_files)
-
+    cli_args = []
+    for input_file in input_files:
+        cli_args.extend(["--input-file", input_file])
+    cli_args.extend(["--n-samples", str(n_samples)])
     return job_manager.submit_job(
         script_path=script_path,
         args={
-            "batch_input": inputs_str,
             "output_dir": output_dir,
             "n_samples": n_samples
         },
-        job_name=job_name or f"batch_inverse_fold_{len(input_files)}_files"
+        job_name=job_name or f"batch_inverse_fold_{len(input_files)}_files",
+        cli_args=cli_args,
+        output_dir=output_dir,
     )
 
 # ==============================================================================

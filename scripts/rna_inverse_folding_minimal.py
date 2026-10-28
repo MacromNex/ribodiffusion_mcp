@@ -280,17 +280,21 @@ def get_knn_neighbors(distances, k=10):
 # MOCK DIFFUSION SAMPLING
 # =============================================================================
 
-def mock_diffusion_sample(structure_data, config):
-    """Mock implementation of diffusion sampling"""
+def mock_diffusion_sample(structure_data, config, temperature=1.0):
+    """Deterministic heuristic sampler; explicitly not a trained model."""
     sequence_length = len(structure_data['sequence'])
     n_samples = config['eval']['n_samples']
+    if temperature <= 0:
+        raise ValueError("temperature must be greater than zero")
 
     samples = []
-    np.random.seed(config['seed'])
+    rng = np.random.default_rng(config['seed'])
 
     for _ in range(n_samples):
-        # Generate random RNA sequence
-        random_indices = np.random.choice(4, size=sequence_length)
+        # Temperature changes concentration without claiming model inference.
+        probabilities = np.exp(np.array([0.0, 1.0 / temperature, 2.0 / temperature, 3.0 / temperature]))
+        probabilities /= probabilities.sum()
+        random_indices = rng.choice(4, size=sequence_length, p=probabilities)
         samples.append(random_indices)
 
     return samples
@@ -340,7 +344,7 @@ def compute_recovery_rate(generated_sequences, original_sequence):
 # MAIN RNA INVERSE FOLDING FUNCTION
 # =============================================================================
 
-def run_rna_inverse_folding(pdb_file, config, output_dir=None):
+def run_rna_inverse_folding(pdb_file, config, output_dir=None, temperature=1.0):
     """
     Main function to run RNA inverse folding on a PDB file
 
@@ -390,7 +394,9 @@ def run_rna_inverse_folding(pdb_file, config, output_dir=None):
 
     # Generate sequences using mock diffusion sampling
     print("Generating RNA sequences...")
-    generated_samples = mock_diffusion_sample(structure_data, config)
+    generated_samples = mock_diffusion_sample(
+        structure_data, config, temperature=temperature
+    )
 
     # Compute recovery rates
     recovery_rates = compute_recovery_rate(generated_samples, sequence)
@@ -411,6 +417,8 @@ def run_rna_inverse_folding(pdb_file, config, output_dir=None):
         'generated_sequences': [indices_to_sequence(seq) for seq in generated_samples],
         'recovery_rates': recovery_rates,
         'average_recovery_rate': avg_recovery_rate,
+        'generation_mode': 'heuristic_mock',
+        'temperature': temperature,
         'structure_stats': {
             'num_residues': len(sequence),
             'avg_distance': np.mean(distances[distances > 0]),
@@ -439,6 +447,7 @@ def main():
     parser.add_argument('--output-dir', '-o', help='Output directory')
     parser.add_argument('--n-samples', '-n', type=int, help='Number of sequences to generate')
     parser.add_argument('--seed', type=int, help='Random seed')
+    parser.add_argument('--temperature', type=float, default=1.0, help='Heuristic sampling temperature')
     parser.add_argument('--verbose', '-v', action='store_true', help='Verbose output')
 
     args = parser.parse_args()
@@ -458,7 +467,9 @@ def main():
 
     try:
         # Run RNA inverse folding
-        results = run_rna_inverse_folding(args.pdb_file, config, args.output_dir)
+        results = run_rna_inverse_folding(
+            args.pdb_file, config, args.output_dir, temperature=args.temperature
+        )
 
         print("\n" + "="*60)
         print("RNA INVERSE FOLDING COMPLETED")

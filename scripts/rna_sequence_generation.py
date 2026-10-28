@@ -419,6 +419,19 @@ def generate_rna_sequences(output_dir=None, config=None):
     if config is None:
         config = get_default_config()
 
+    num_sequences = config["generation"]["num_sequences"]
+    sequence_length = config["generation"]["sequence_length"]
+    if not isinstance(num_sequences, int) or not 1 <= num_sequences <= 10000:
+        return {
+            "error": "num_sequences must be an integer between 1 and 10000",
+            "status": "failed",
+        }
+    if not isinstance(sequence_length, int) or not 1 <= sequence_length <= 10000:
+        return {
+            "error": "sequence_length must be an integer between 1 and 10000",
+            "status": "failed",
+        }
+
     # Setup output directory
     if output_dir is None:
         output_dir = f"output_rna_sequence_generation"
@@ -429,9 +442,6 @@ def generate_rna_sequences(output_dir=None, config=None):
     logging.info(f"Configuration: {config['generation']}")
 
     # Generate sequences
-    num_sequences = config["generation"]["num_sequences"]
-    sequence_length = config["generation"]["sequence_length"]
-
     try:
         sequences = generate_diverse_sequences(num_sequences, sequence_length, config)
         logging.info(f"Generated {len(sequences)} sequences")

@@ -21,6 +21,8 @@ import sys
 import json
 import argparse
 import logging
+import os
+import subprocess
 from pathlib import Path
 import warnings
 warnings.filterwarnings('ignore')
@@ -307,28 +309,6 @@ def post_process(gen_seq, inverse_scaler):
     gen_seq = torch.argmax(gen_seq, dim=-1)
     return gen_seq
 
-def mock_diffusion_sampling(struct_data, config, n_samples=1):
-    """
-    Mock implementation of diffusion sampling for RNA inverse folding.
-
-    This is a simplified placeholder that generates random sequences
-    of the same length as the input structure. In the full implementation,
-    this would use the trained diffusion model to generate realistic RNA sequences.
-    """
-    logging.warning("Using mock diffusion sampling - this is a placeholder implementation")
-
-    # Get sequence length from structure
-    seq_length = struct_data['seq'].shape[0]
-
-    # Generate random sequences (placeholder)
-    generated_sequences = []
-    for _ in range(n_samples):
-        # Random nucleotide indices (0=A, 1=G, 2=C, 3=U)
-        random_seq = torch.randint(0, 4, (seq_length,), dtype=torch.long)
-        generated_sequences.append(random_seq)
-
-    return torch.stack(generated_sequences)
-
 # =============================================================================
 # FASTA OUTPUT
 # =============================================================================
@@ -363,7 +343,116 @@ def save_results_json(results, output_path):
 # MAIN INFERENCE FUNCTION
 # =============================================================================
 
-def rna_inverse_folding(pdb_file, output_dir=None, config=None, n_samples=1):
+def _resolve_official_home():
+    """Find a local official checkout without downloading model weights."""
+    configured = os.environ.get("RIBODIFFUSION_HOME")
+    if configured:
+        home = Path(configured).expanduser().resolve()
+        if (home / "main.py").is_file() and (home / "ckpts" / "exp_inf.pth").is_file():
+            return home, home / "ckpts" / "exp_inf.pth"
+        return None, None
+
+    checkpoint_override = os.environ.get("RIBODIFFUSION_CHECKPOINT")
+    candidates = [
+        Path(__file__).resolve().parents[1] / "repo" / "RiboDiffusion",
+        Path("/data1024/macromnex/runtime/ribodiffusion_mcp/reference/RiboDiffusion"),
+    ]
+    for candidate in candidates:
+        checkpoint = (
+            Path(checkpoint_override).expanduser().resolve()
+            if checkpoint_override else candidate / "ckpts" / "exp_inf.pth"
+        )
+        if (candidate / "main.py").is_file() and checkpoint.is_file():
+            return candidate, checkpoint
+    return None, None
+
+
+def _read_fasta_sequences(fasta_dir):
+    sequences = []
+    for path in sorted(Path(fasta_dir).glob("*.fasta")):
+        lines = [line.strip() for line in path.read_text().splitlines()]
+        sequence = "".join(line for line in lines if line and not line.startswith(">"))
+        if sequence:
+            sequences.append(sequence)
+    return sequences
+
+
+def run_official_inference(
+    pdb_file,
+    output_dir,
+    device="cpu",
+    n_samples=1,
+    sampling_steps=50,
+):
+    """Run the official RiboDiffusion entrypoint; never fall back to random data."""
+    official_home, checkpoint = _resolve_official_home()
+    if official_home is None or checkpoint is None:
+        return {
+            "error": (
+                "Official RiboDiffusion checkpoint not available. Set "
+                "RIBODIFFUSION_HOME to a checkout containing main.py and "
+                "ckpts/exp_inf.pth."
+            ),
+            "status": "unavailable",
+        }
+    python = os.environ.get("RIBODIFFUSION_PYTHON") or sys.executable
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        python,
+        "main.py",
+        "--PDB_file", str(Path(pdb_file).resolve()),
+        "--save_folder", str(output_dir.resolve()),
+        "--config.eval.n_samples", str(n_samples),
+        "--config.eval.sampling_steps", str(sampling_steps),
+    ]
+    if device == "cpu":
+        cmd.extend(["--config.device", "cpu"])
+    env = os.environ.copy()
+    if device == "cpu":
+        env["CUDA_VISIBLE_DEVICES"] = ""
+    completed = subprocess.run(
+        cmd,
+        cwd=official_home,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=3600,
+    )
+    log_path = output_dir / "official-inference.log"
+    log_path.write_text(completed.stdout + completed.stderr)
+    if completed.returncode != 0:
+        return {
+            "error": f"Official inference failed with exit code {completed.returncode}",
+            "status": "failed",
+            "log_file": str(log_path),
+        }
+    sequences = _read_fasta_sequences(output_dir / "fasta")
+    if not sequences:
+        return {
+            "error": "Official inference exited 0 but produced no FASTA sequences",
+            "status": "failed",
+            "log_file": str(log_path),
+        }
+    return {
+        "status": "success",
+        "generation_mode": "official_diffusion",
+        "checkpoint": str(checkpoint),
+        "generated_sequences": sequences,
+        "n_samples": len(sequences),
+        "output_dir": str(output_dir),
+        "log_file": str(log_path),
+    }
+
+
+def rna_inverse_folding(
+    pdb_file,
+    output_dir=None,
+    config=None,
+    n_samples=1,
+    sampling_steps=None,
+    device="auto",
+):
     """
     Main RNA inverse folding function
 
@@ -381,15 +470,19 @@ def rna_inverse_folding(pdb_file, output_dir=None, config=None, n_samples=1):
         config = get_default_config()
 
     # Update config with parameters
+    if n_samples < 1:
+        return {"error": "n_samples must be at least 1", "status": "failed"}
     config.eval.n_samples = n_samples
+    if sampling_steps is not None:
+        if sampling_steps < 1:
+            return {"error": "sampling_steps must be at least 1", "status": "failed"}
+        config.eval.sampling_steps = sampling_steps
 
     # Setup output directory
     if output_dir is None:
         output_dir = f"output_rna_inverse_folding"
 
     os.makedirs(output_dir, exist_ok=True)
-    fasta_dir = os.path.join(output_dir, 'fasta')
-    os.makedirs(fasta_dir, exist_ok=True)
 
     # Extract PDB ID from filename
     pdb_id = Path(pdb_file).stem
@@ -413,48 +506,37 @@ def rna_inverse_folding(pdb_file, output_dir=None, config=None, n_samples=1):
         logging.error(f"Error processing PDB file: {e}")
         return {"error": str(e), "status": "failed"}
 
-    # Generate RNA sequences using mock sampling
-    try:
-        generated_sequences = mock_diffusion_sampling(struct_data, config, n_samples)
-        logging.info(f"Generated {len(generated_sequences)} sequences")
+    official_device = "cpu" if device == "cpu" else "cuda"
+    result = run_official_inference(
+        pdb_file,
+        output_dir,
+        device=official_device,
+        n_samples=n_samples,
+        sampling_steps=config.eval.sampling_steps,
+    )
+    if result["status"] != "success":
+        return result
 
-    except Exception as e:
-        logging.error(f"Error during sequence generation: {e}")
-        return {"error": str(e), "status": "failed"}
-
-    # Save results
+    # Save a normalized summary after successful official inference.
     results = {
         "status": "success",
+        "generation_mode": result["generation_mode"],
+        "checkpoint": result["checkpoint"],
         "pdb_id": pdb_id,
         "pdb_file": pdb_file,
         "sequence_length": len(struct_data['seq']),
         "original_sequence": ''.join(NUM_TO_LETTER[struct_data['seq'].numpy()]),
-        "n_samples": n_samples,
-        "generated_sequences": [],
-        "fasta_files": [],
+        "n_samples": result["n_samples"],
+        "generated_sequences": result["generated_sequences"],
+        "fasta_files": sorted(str(path) for path in (Path(output_dir) / "fasta").glob("*.fasta")),
         "output_dir": output_dir
     }
 
-    # Process each generated sequence
-    for i, sample in enumerate(generated_sequences):
-        seq_str = ''.join(NUM_TO_LETTER[sample.cpu().numpy()])
-        fasta_filename = f"{pdb_id}_sample_{i}.fasta"
-        fasta_path = os.path.join(fasta_dir, fasta_filename)
-
-        # Save to FASTA
-        sample_to_fasta(sample, f"{pdb_id}_sample_{i}", fasta_path)
-
-        results["generated_sequences"].append(seq_str)
-        results["fasta_files"].append(fasta_path)
-
-        logging.info(f"Saved sequence {i}: {seq_str}")
-
-    # Calculate recovery rate (placeholder metric)
-    original_seq = struct_data['seq']
-    recovery_rates = []
-    for sample in generated_sequences:
-        recovery = sample.eq(original_seq).float().mean().item()
-        recovery_rates.append(recovery)
+    original_sequence = results["original_sequence"]
+    recovery_rates = [
+        sum(a == b for a, b in zip(sequence, original_sequence)) / len(original_sequence)
+        for sequence in results["generated_sequences"]
+    ]
 
     results["recovery_rates"] = recovery_rates
     results["mean_recovery_rate"] = np.mean(recovery_rates)
@@ -503,6 +585,8 @@ def main():
         default=42,
         help="Random seed for reproducibility (default: 42)"
     )
+    parser.add_argument("--sampling-steps", type=int, default=None)
+    parser.add_argument("--device", choices=["auto", "cuda", "cpu"], default="auto")
     parser.add_argument(
         "--verbose",
         action="store_true",
@@ -547,7 +631,9 @@ def main():
             pdb_file=args.pdb_file,
             output_dir=args.output_dir,
             config=config,
-            n_samples=args.n_samples
+            n_samples=args.n_samples,
+            sampling_steps=args.sampling_steps,
+            device=args.device,
         )
 
         if results.get("status") == "success":

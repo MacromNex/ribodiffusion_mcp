@@ -42,8 +42,8 @@ def get_default_config():
         "analysis": {
             "compute_distances": True,
             "compute_angles": True,
-            "compute_torsions": True,
-            "compute_secondary_structure": True,
+            "compute_torsions": False,
+            "compute_secondary_structure": False,
             "compute_contacts": True
         },
         "structure": {
@@ -144,54 +144,55 @@ def extract_rna_structure(pdb_path, chain_id=None):
         "chains": {}
     }
 
-    for model in structure:
-        for chain in model:
-            if chain_id is not None and chain.id != chain_id:
+    # One model only: concatenating alternate models mixes unrelated conformers.
+    model = next(iter(structure))
+    for chain in model:
+        if chain_id is not None and chain.id != chain_id:
+            continue
+
+        chain_data = {
+            "residues": [],
+            "sequence": "",
+            "coordinates": {}
+        }
+
+        for residue in chain:
+            # Skip water and other hetero atoms
+            if residue.id[0] != ' ':
                 continue
 
-            chain_data = {
-                "residues": [],
-                "sequence": "",
-                "coordinates": {}
+            resname = residue.resname.strip()
+
+            # Check if it's an RNA nucleotide
+            if resname not in STANDARD_NUCLEOTIDES:
+                continue
+
+            resnum = residue.id[1]
+            insertion = residue.id[2]
+
+            res_info = {
+                "chain": chain.id,
+                "resnum": resnum,
+                "insertion": insertion,
+                "resname": resname,
+                "atoms": {}
             }
 
-            for residue in chain:
-                # Skip water and other hetero atoms
-                if residue.id[0] != ' ':
-                    continue
+            # Extract atom coordinates
+            for atom in residue:
+                atom_name = atom.name
+                coord = atom.coord
+                res_info["atoms"][atom_name] = coord.copy()
 
-                resname = residue.resname.strip()
+            chain_data["residues"].append(res_info)
+            chain_data["sequence"] += resname
 
-                # Check if it's an RNA nucleotide
-                if resname not in STANDARD_NUCLEOTIDES:
-                    continue
+            # Store in main data structure
+            rna_data["residues"].append(res_info)
 
-                resnum = residue.id[1]
-                insertion = residue.id[2]
-
-                res_info = {
-                    "chain": chain.id,
-                    "resnum": resnum,
-                    "insertion": insertion,
-                    "resname": resname,
-                    "atoms": {}
-                }
-
-                # Extract atom coordinates
-                for atom in residue:
-                    atom_name = atom.name
-                    coord = atom.coord
-                    res_info["atoms"][atom_name] = coord.copy()
-
-                chain_data["residues"].append(res_info)
-                chain_data["sequence"] += resname
-
-                # Store in main data structure
-                rna_data["residues"].append(res_info)
-
-            if len(chain_data["residues"]) > 0:
-                rna_data["chains"][chain.id] = chain_data
-                rna_data["sequence"] += chain_data["sequence"]
+        if len(chain_data["residues"]) > 0:
+            rna_data["chains"][chain.id] = chain_data
+            rna_data["sequence"] += chain_data["sequence"]
 
     return rna_data
 
@@ -293,13 +294,13 @@ def analyze_contacts(rna_data, config):
     contact_matrix = np.zeros((len(rna_data["residues"]), len(rna_data["residues"])))
 
     for i, (idx1, coord1) in enumerate(valid_coords):
-        for j, (idx2, coord2) in enumerate(valid_coords):
+        for idx2, coord2 in valid_coords[i + 1:]:
             if abs(idx1 - idx2) <= 2:  # Skip adjacent residues
                 continue
 
             dist = calculate_distance(coord1, coord2)
             if dist <= threshold:
-                contacts.append((idx1, idx2, dist))
+                contacts.append((idx1, idx2, float(dist)))
                 contact_matrix[idx1, idx2] = 1
                 contact_matrix[idx2, idx1] = 1
 
@@ -307,7 +308,10 @@ def analyze_contacts(rna_data, config):
         "contacts": contacts,
         "contact_matrix": contact_matrix,
         "num_contacts": len(contacts),
-        "contact_density": len(contacts) / (len(valid_coords) * (len(valid_coords) - 1) / 2)
+        "contact_density": (
+            len(contacts) / (len(valid_coords) * (len(valid_coords) - 1) / 2)
+            if len(valid_coords) > 1 else 0.0
+        )
     }
 
 def compute_structure_statistics(rna_data, config):
@@ -352,7 +356,14 @@ def compute_structure_statistics(rna_data, config):
 # MAIN ANALYSIS FUNCTION
 # =============================================================================
 
-def analyze_rna_structure(pdb_file, output_dir=None, config=None, chain_id=None):
+def analyze_rna_structure(
+    pdb_file,
+    output_dir=None,
+    config=None,
+    chain_id=None,
+    compute_contacts=None,
+    compute_secondary_structure=None,
+):
     """
     Main RNA structure analysis function
 
@@ -368,6 +379,15 @@ def analyze_rna_structure(pdb_file, output_dir=None, config=None, chain_id=None)
     # Setup configuration
     if config is None:
         config = get_default_config()
+    if not os.path.isfile(pdb_file):
+        raise FileNotFoundError(f"PDB file not found: {pdb_file}")
+    if compute_contacts is not None:
+        config["analysis"]["compute_contacts"] = bool(compute_contacts)
+    if compute_secondary_structure:
+        raise ValueError(
+            "secondary structure prediction is not implemented; "
+            "set compute_secondary_structure=False."
+        )
 
     # Setup output directory
     if output_dir is None:
@@ -485,10 +505,8 @@ def analyze_rna_structure(pdb_file, output_dir=None, config=None, chain_id=None)
     def convert_for_json(obj):
         if isinstance(obj, np.ndarray):
             return obj.tolist()
-        elif isinstance(obj, np.integer):
-            return int(obj)
-        elif isinstance(obj, np.floating):
-            return float(obj)
+        elif isinstance(obj, np.generic):
+            return obj.item()
         elif isinstance(obj, dict):
             return {k: convert_for_json(v) for k, v in obj.items()}
         elif isinstance(obj, list):
@@ -542,6 +560,18 @@ def main():
         help="Distance threshold for contacts in Angstroms (default: 4.5)"
     )
     parser.add_argument(
+        "--compute-contacts",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Compute inter-residue contacts"
+    )
+    parser.add_argument(
+        "--compute-secondary-structure",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Request secondary-structure prediction (currently unsupported)"
+    )
+    parser.add_argument(
         "--verbose",
         action="store_true",
         help="Enable verbose logging"
@@ -578,7 +608,9 @@ def main():
             pdb_file=args.pdb_file,
             output_dir=args.output_dir,
             config=config,
-            chain_id=args.chain
+            chain_id=args.chain,
+            compute_contacts=args.compute_contacts,
+            compute_secondary_structure=args.compute_secondary_structure,
         )
 
         if results.get("status") == "success":

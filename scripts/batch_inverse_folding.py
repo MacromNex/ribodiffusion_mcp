@@ -11,16 +11,20 @@ import random
 import logging
 from pathlib import Path
 
+from rna_inverse_folding_minimal import (
+    get_default_config,
+    run_rna_inverse_folding,
+)
+
 def main():
     parser = argparse.ArgumentParser(description='Batch RNA Inverse Folding')
-    parser.add_argument('--batch-input', required=True, help='Comma-separated list of PDB files')
+    parser.add_argument('--input-file', action='append', required=True, help='PDB file; repeat for batches')
     parser.add_argument('--n-samples', type=int, default=1, help='Number of sequences per structure')
     parser.add_argument('--output-dir', required=True, help='Output directory for results')
 
     args = parser.parse_args()
 
-    # Parse input files
-    input_files = [f.strip() for f in args.batch_input.split(',')]
+    input_files = list(args.input_file)
     output_dir = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -29,7 +33,11 @@ def main():
     print(f"✓ Samples per structure: {args.n_samples}")
     print(f"✓ Output directory: {output_dir}")
 
-    # Mock batch inverse folding results
+    failures = [path for path in input_files if not Path(path).is_file()]
+    if failures:
+        print(f"Missing input files: {failures}", file=sys.stderr)
+        return 1
+
     results = {
         "status": "completed",
         "batch_id": str(output_dir.name),
@@ -39,36 +47,21 @@ def main():
         "results": []
     }
 
-    # Random bases for sequence generation
-    bases = ['A', 'U', 'G', 'C']
-
     for i, pdb_file in enumerate(input_files):
         print(f"✓ Processing file {i+1}/{len(input_files)}: {pdb_file}")
 
-        # Mock inverse folding result for each file
-        file_result = {
-            "file": pdb_file,
-            "status": "completed",
-            "generated_sequences": [],
-            "metrics": {
-                "average_recovery_rate": round(0.75 + random.random() * 0.2, 3),
-                "sequence_diversity": round(0.65 + random.random() * 0.3, 3),
-                "structural_similarity": round(0.85 + random.random() * 0.1, 3)
-            }
-        }
-
-        # Generate mock sequences
-        for j in range(args.n_samples):
-            # Generate random RNA sequence (mock)
-            seq_length = 25 + (i + j) % 20  # Variable length
-            sequence = ''.join(random.choices(bases, k=seq_length))
-
-            file_result["generated_sequences"].append({
-                "sequence_id": f"seq_{i}_{j}",
-                "sequence": sequence,
-                "recovery_rate": round(0.70 + random.random() * 0.25, 3),
-                "confidence_score": round(0.80 + random.random() * 0.15, 3)
-            })
+        config = get_default_config()
+        config["eval"]["n_samples"] = args.n_samples
+        try:
+            single = run_rna_inverse_folding(
+                pdb_file,
+                config,
+                output_dir=str(output_dir / "analyses" / Path(pdb_file).stem),
+            )
+        except Exception as exc:
+            print(f"Failed to fold {pdb_file}: {exc}", file=sys.stderr)
+            return 1
+        file_result = {"file": pdb_file, **single}
 
         results["results"].append(file_result)
 
@@ -90,6 +83,7 @@ def main():
     print(f"✓ Sequences saved to: {fasta_file}")
     print(f"✓ Total files processed: {len(input_files)}")
     print(f"✓ Total sequences generated: {len(input_files) * args.n_samples}")
+    return 0
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

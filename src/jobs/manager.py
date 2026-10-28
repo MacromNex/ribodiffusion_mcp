@@ -3,6 +3,7 @@
 
 import uuid
 import json
+import os
 import subprocess
 import threading
 from pathlib import Path
@@ -10,7 +11,8 @@ from datetime import datetime
 from typing import Optional, Dict, Any, List
 from enum import Enum
 import logging
-import time
+import sys
+import re
 
 # Setup logging
 logging.basicConfig(level=logging.INFO)
@@ -27,7 +29,11 @@ class JobManager:
     """Manages asynchronous job execution - FIXED VERSION."""
 
     def __init__(self, jobs_dir: Path = None):
-        self.jobs_dir = jobs_dir or Path(__file__).parent.parent.parent / "jobs"
+        configured_root = (
+            os.environ.get("RIBODIFFUSION_JOBS_DIR")
+            or "/data1024/macromnex/runtime/ribodiffusion_mcp/jobs"
+        )
+        self.jobs_dir = jobs_dir or Path(configured_root)
         self.jobs_dir.mkdir(parents=True, exist_ok=True)
         self._running_jobs: Dict[str, subprocess.Popen] = {}
         self._job_threads: Dict[str, threading.Thread] = {}
@@ -35,12 +41,17 @@ class JobManager:
     def submit_job(
         self,
         script_path: str,
-        args: Dict[str, Any],
-        job_name: str = None
+        args: Dict[str, Any] = None,
+        job_name: str = None,
+        cli_args: Optional[List[str]] = None,
+        output_dir: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Submit a new job for background execution."""
+        args = args or {}
         job_id = str(uuid.uuid4())[:8]
-        job_dir = self.jobs_dir / job_id
+        job_dir = self._job_dir(job_id)
+        if job_dir is None:
+            return {"status": "error", "error": f"Invalid job id: {job_id}"}
         job_dir.mkdir(parents=True, exist_ok=True)
 
         # Save job metadata
@@ -49,6 +60,7 @@ class JobManager:
             "job_name": job_name or f"job_{job_id}",
             "script": script_path,
             "args": args,
+            "output_dir": str(Path(output_dir).expanduser().resolve()) if output_dir else str(job_dir),
             "status": JobStatus.PENDING.value,
             "submitted_at": datetime.now().isoformat(),
             "started_at": None,
@@ -59,7 +71,7 @@ class JobManager:
         self._save_metadata_safe(job_id, metadata)
 
         # Start job in background
-        self._start_job(job_id, script_path, args, job_dir)
+        self._start_job(job_id, script_path, args, job_dir, cli_args, output_dir)
 
         return {
             "status": "submitted",
@@ -67,7 +79,15 @@ class JobManager:
             "message": f"Job submitted. Use get_job_status('{job_id}') to check progress."
         }
 
-    def _start_job(self, job_id: str, script_path: str, args: Dict, job_dir: Path):
+    def _start_job(
+        self,
+        job_id: str,
+        script_path: str,
+        args: Dict,
+        job_dir: Path,
+        cli_args: Optional[List[str]] = None,
+        output_dir: Optional[str] = None,
+    ):
         """Start job execution in background thread."""
         def run_job():
             process = None
@@ -81,14 +101,27 @@ class JobManager:
                     metadata["started_at"] = datetime.now().isoformat()
                     self._save_metadata_safe(job_id, metadata)
 
-                # Build command
-                cmd = ["python", script_path]
-                for key, value in args.items():
-                    if value is not None:
-                        cmd.extend([f"--{key.replace('_', '-')}", str(value)])
+                output_path = (
+                    Path(output_dir).expanduser().resolve()
+                    if output_dir else job_dir.resolve()
+                )
+                output_path.mkdir(parents=True, exist_ok=True)
+                resolved_cli_args = cli_args
+                if resolved_cli_args is None:
+                    resolved_cli_args = []
+                    for key, value in args.items():
+                        if value is not None and key != "output_dir":
+                            resolved_cli_args.extend(
+                                [f"--{key.replace('_', '-')}", str(value)]
+                            )
+                else:
+                    resolved_cli_args = [str(value) for value in resolved_cli_args]
 
-                # Set output paths
-                cmd.extend(["--output-dir", str(job_dir)])
+                if "--output-dir" in resolved_cli_args:
+                    index = resolved_cli_args.index("--output-dir")
+                    del resolved_cli_args[index:index + 2]
+                cmd = [sys.executable, script_path, *resolved_cli_args]
+                cmd.extend(["--output-dir", str(output_path)])
 
                 logger.info(f"Job {job_id} command: {' '.join(cmd)}")
 
@@ -110,13 +143,14 @@ class JobManager:
                 # Update metadata based on return code
                 metadata = self._load_metadata_safe(job_id)
                 if metadata:
-                    if return_code == 0:
-                        metadata["status"] = JobStatus.COMPLETED.value
-                        logger.info(f"Job {job_id} completed successfully")
-                    else:
-                        metadata["status"] = JobStatus.FAILED.value
-                        metadata["error"] = f"Process exited with code {return_code}"
-                        logger.error(f"Job {job_id} failed with code {return_code}")
+                    if metadata["status"] != JobStatus.CANCELLED.value:
+                        if return_code == 0:
+                            metadata["status"] = JobStatus.COMPLETED.value
+                            logger.info(f"Job {job_id} completed successfully")
+                        else:
+                            metadata["status"] = JobStatus.FAILED.value
+                            metadata["error"] = f"Process exited with code {return_code}"
+                            logger.error(f"Job {job_id} failed with code {return_code}")
 
                     metadata["completed_at"] = datetime.now().isoformat()
                     self._save_metadata_safe(job_id, metadata)
@@ -175,8 +209,13 @@ class JobManager:
             }
 
         # Load output
-        job_dir = self.jobs_dir / job_id
+        job_dir = self._job_dir(job_id)
+        if job_dir is None:
+            return {"status": "error", "error": f"Invalid job id: {job_id}"}
+        output_dir_path = Path(metadata.get("output_dir", job_dir)).resolve()
         output_files = list(job_dir.glob("*.json"))
+        if output_dir_path != job_dir and output_dir_path.is_dir():
+            output_files.extend(output_dir_path.glob("*.json"))
 
         results = {}
         if output_files:
@@ -191,6 +230,8 @@ class JobManager:
         # Include any output files created
         output_dir_files = [str(f.relative_to(job_dir)) for f in job_dir.iterdir()
                            if f.is_file() and f.name != "metadata.json"]
+        if output_dir_path != job_dir and output_dir_path.is_dir():
+            output_dir_files.extend(str(f) for f in output_dir_path.iterdir() if f.is_file())
 
         return {
             "status": "success",
@@ -201,7 +242,9 @@ class JobManager:
 
     def get_job_log(self, job_id: str, tail: int = 50) -> Dict[str, Any]:
         """Get log output from a job."""
-        job_dir = self.jobs_dir / job_id
+        job_dir = self._job_dir(job_id)
+        if job_dir is None:
+            return {"status": "error", "error": f"Invalid job id: {job_id}"}
         log_file = job_dir / "job.log"
 
         if not log_file.exists():
@@ -219,13 +262,21 @@ class JobManager:
 
     def cancel_job(self, job_id: str) -> Dict[str, Any]:
         """Cancel a running job."""
-        if job_id in self._running_jobs:
-            self._running_jobs[job_id].terminate()
+        if self._job_dir(job_id) is None:
+            return {"status": "error", "error": f"Invalid job id: {job_id}"}
+        process = self._running_jobs.get(job_id)
+        if process is not None:
             metadata = self._load_metadata_safe(job_id)
             if metadata:
                 metadata["status"] = JobStatus.CANCELLED.value
                 metadata["completed_at"] = datetime.now().isoformat()
                 self._save_metadata_safe(job_id, metadata)
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
             return {"status": "success", "message": f"Job {job_id} cancelled"}
 
         return {"status": "error", "error": f"Job {job_id} not running"}
@@ -250,7 +301,10 @@ class JobManager:
     def _save_metadata_safe(self, job_id: str, metadata: Dict):
         """Save job metadata to disk with error handling."""
         try:
-            meta_file = self.jobs_dir / job_id / "metadata.json"
+            job_dir = self._job_dir(job_id)
+            if job_dir is None:
+                raise ValueError(f"Invalid job id: {job_id}")
+            meta_file = job_dir / "metadata.json"
             meta_file.parent.mkdir(parents=True, exist_ok=True)
 
             # Write to temp file first, then rename for atomic update
@@ -266,13 +320,28 @@ class JobManager:
     def _load_metadata_safe(self, job_id: str) -> Optional[Dict]:
         """Load job metadata from disk with error handling."""
         try:
-            meta_file = self.jobs_dir / job_id / "metadata.json"
+            job_dir = self._job_dir(job_id)
+            if job_dir is None:
+                return None
+            meta_file = job_dir / "metadata.json"
             if meta_file.exists():
                 with open(meta_file) as f:
                     return json.load(f)
         except Exception as e:
             logger.error(f"Failed to load metadata for job {job_id}: {e}")
         return None
+
+    def _job_dir(self, job_id: str) -> Optional[Path]:
+        """Resolve an existing job id strictly under jobs_dir."""
+        if not isinstance(job_id, str) or not re.fullmatch(r"[0-9a-f]{8}", job_id):
+            return None
+        candidate = (self.jobs_dir / job_id).resolve()
+        jobs_root = self.jobs_dir.resolve()
+        try:
+            candidate.relative_to(jobs_root)
+        except ValueError:
+            return None
+        return candidate
 
 # Global job manager instance
 job_manager = JobManager()

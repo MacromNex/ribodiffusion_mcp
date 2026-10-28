@@ -24,8 +24,9 @@ echo "Setting up RiboDiffusion MCP..."
 # Install PyTorch (CPU version)
 ./env/bin/pip install torch==2.9.1+cpu torchvision --index-url https://download.pytorch.org/whl/cpu
 
-# Install PyTorch Geometric
-./env/bin/pip install torch-geometric
+# Install PyTorch Geometric and the extension wheels required by the full model.
+./env/bin/pip install torch-geometric torch-cluster torch-scatter \
+  -f https://data.pyg.org/whl/torch-2.9.0+cpu.html
 
 # Install ESM
 ./env/bin/pip install fair-esm
