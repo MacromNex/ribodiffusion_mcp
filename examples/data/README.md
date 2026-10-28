@@ -19,20 +19,20 @@ This directory contains example data and configuration files for testing RiboDif
 
 ### Analyze RNA Structure
 ```bash
-python scripts/analyze_rna_structure.py examples/data/R1107.pdb
-python scripts/analyze_rna_structure.py examples/data/R1107.pdb --output analysis_results.json
+python scripts/rna_structure_analysis.py examples/data/R1107.pdb
+python scripts/rna_structure_analysis.py examples/data/R1107.pdb --output-dir analysis_results
 ```
 
 ### Generate Random RNA Sequences
 ```bash
-python scripts/generate_rna_sequences.py --num_sequences 5 --length 69
-python scripts/generate_rna_sequences.py --length 100 --gc_content 0.5 --output generated_seqs
+python scripts/rna_sequence_generation.py --num-sequences 5 --sequence-length 69
+python scripts/rna_sequence_generation.py --num-sequences 10 --sequence-length 100 --gc-content 0.5 --output-dir generated_seqs
 ```
 
 ### Minimal Inverse Folding
 ```bash
 python scripts/inverse_fold_rna_minimal.py examples/data/R1107.pdb
-python scripts/inverse_fold_rna_minimal.py examples/data/R1107.pdb --n_samples 5 --temperature 1.2
+python scripts/rna_inverse_folding_minimal.py examples/data/R1107.pdb --n-samples 5 --temperature 1.2
 ```
 
 ## Data Description
@@ -53,9 +53,9 @@ The `inference_ribodiffusion.py` file contains key parameters:
 
 ## Expected Results
 
-When running the minimal inverse folding script on R1107.pdb, you should expect:
-- **Recovery rate**: ~60-80% depending on temperature and sampling
-- **Sequence diversity**: Higher temperature = more diverse sequences
-- **Typical runtime**: 30 seconds to 2 minutes for 3-5 samples
+The minimal inverse-folding tool is a heuristic mock, not trained-model inference.
+It should be used only to exercise the MCP and output pipeline.
 
-For comparison with the full RiboDiffusion model, check the example results in `rna_inverse_folding_results/`.
+The stored `rna_inverse_folding_results/` files were also produced by the
+heuristic path and are not an official-model oracle. Real-model results require
+an external official checkpoint.
