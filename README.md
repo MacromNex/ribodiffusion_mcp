@@ -182,11 +182,18 @@ python scripts/rna_sequence_generation.py \
 
 ## MCP Server Installation
 
-### Option 1: Using fastmcp (Recommended)
+### Option 1: Using fastmcp 4.x
 
 ```bash
-# Install MCP server for Claude Code
-fastmcp install src/server.py --name RiboDiffusion
+# Print a ready-to-paste MCP configuration
+fastmcp install mcp-json src/server.py --name RiboDiffusion \
+  --env PYTHONPATH="$(pwd)"
+
+# Or print the equivalent stdio command
+fastmcp install stdio src/server.py --name RiboDiffusion --project "$(pwd)"
+
+# Run locally over stdio
+fastmcp run src/server.py
 ```
 
 ### Option 2: Manual Installation for Claude Code
@@ -586,8 +593,8 @@ python test_sync_tools.py
 ### Starting Dev Server
 
 ```bash
-# Run MCP server in development mode
-fastmcp dev src/server.py
+# FastMCP 4.x development entry point
+fastmcp run src/server.py --reload
 ```
 
 ### Adding New Tools

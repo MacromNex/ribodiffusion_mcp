@@ -351,6 +351,9 @@ def test_installation_and_docs_match_supported_commands() -> None:
     assert readme.count("--compute-contacts") >= 1
     assert "--pattern" not in readme
     assert "temperature" not in readme or "heuristic" in readme.lower()
+    assert "fastmcp install src/server.py" not in readme
+    assert "fastmcp dev src/server.py" not in readme
+    assert "fastmcp install mcp-json" in readme
 
 
 def test_documentation_no_longer_claims_unverified_production_approval() -> None:
