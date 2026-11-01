@@ -28,7 +28,7 @@ def test_rna_analysis_pipeline():
 
         # Step 1: Analyze RNA structure
         print("Step 1: Analyzing RNA structure...")
-        analyze_result = server.analyze_rna_structure.fn(
+        analyze_result = server.analyze_rna_structure(
             pdb_file="examples/data/sample_rna.pdb"
         )
         print(f"✓ Structure analysis completed: {analyze_result['status']}")
@@ -37,7 +37,7 @@ def test_rna_analysis_pipeline():
 
         # Step 2: Generate sequences
         print("\nStep 2: Generating RNA sequences...")
-        generate_result = server.generate_rna_sequences.fn(
+        generate_result = server.generate_rna_sequences(
             num_sequences=5,
             sequence_length=30
         )
@@ -46,7 +46,7 @@ def test_rna_analysis_pipeline():
 
         # Step 3: Submit inverse folding job
         print("\nStep 3: Submitting inverse folding job...")
-        inverse_job = server.submit_rna_inverse_folding.fn(
+        inverse_job = server.submit_rna_inverse_folding(
             pdb_file="examples/data/sample_rna.pdb",
             n_samples=3,
             job_name="pipeline_inverse_folding"
@@ -57,7 +57,7 @@ def test_rna_analysis_pipeline():
         print("\nStep 4: Monitoring job progress...")
         job_id = inverse_job['job_id']
         for i in range(3):
-            status = server.get_job_status.fn(job_id)
+            status = server.get_job_status(job_id)
             print(f"  Check {i+1}: {status['status']}")
             if status['status'] in ['completed', 'failed']:
                 break
@@ -96,7 +96,7 @@ def test_batch_processing_workflow():
 
         # Submit batch structure analysis
         print("\nStep 1: Batch structure analysis...")
-        batch_analysis = server.submit_batch_structure_analysis.fn(
+        batch_analysis = server.submit_batch_structure_analysis(
             input_files=input_files,
             job_name="real_world_batch_analysis"
         )
@@ -105,7 +105,7 @@ def test_batch_processing_workflow():
 
         # Submit batch inverse folding
         print("\nStep 2: Batch inverse folding...")
-        batch_folding = server.submit_batch_inverse_folding.fn(
+        batch_folding = server.submit_batch_inverse_folding(
             input_files=input_files,
             n_samples=2,
             job_name="real_world_batch_folding"
@@ -121,7 +121,7 @@ def test_batch_processing_workflow():
         for i in range(6):  # Monitor for 12 seconds
             all_done = True
             for job_id, name in zip(jobs, job_names):
-                status = server.get_job_status.fn(job_id)
+                status = server.get_job_status(job_id)
                 print(f"  {name} ({job_id}): {status['status']}")
                 if status['status'] in ['pending', 'running']:
                     all_done = False
@@ -158,21 +158,21 @@ def test_job_management_scenario():
         jobs = []
 
         # Quick job
-        job1 = server.generate_rna_sequences.fn(
+        job1 = server.generate_rna_sequences(
             num_sequences=3,
             sequence_length=20
         )
         print(f"✓ Quick job completed immediately")
 
         # Background jobs
-        job2 = server.submit_rna_inverse_folding.fn(
+        job2 = server.submit_rna_inverse_folding(
             pdb_file="examples/data/sample_rna.pdb",
             n_samples=2,
             job_name="mgmt_test_job_2"
         )
         jobs.append(('mgmt_test_job_2', job2['job_id']))
 
-        job3 = server.submit_batch_structure_analysis.fn(
+        job3 = server.submit_batch_structure_analysis(
             input_files=["examples/data/sample_rna.pdb"] * 2,
             job_name="mgmt_test_job_3"
         )
@@ -182,12 +182,12 @@ def test_job_management_scenario():
 
         # Test job listing and filtering
         print("\nStep 2: Testing job listing...")
-        all_jobs = server.list_jobs.fn()
+        all_jobs = server.list_jobs()
         print(f"✓ Total jobs in system: {all_jobs.get('total', 0)}")
 
-        running_jobs = server.list_jobs.fn(status='running')
-        pending_jobs = server.list_jobs.fn(status='pending')
-        completed_jobs = server.list_jobs.fn(status='completed')
+        running_jobs = server.list_jobs(status='running')
+        pending_jobs = server.list_jobs(status='pending')
+        completed_jobs = server.list_jobs(status='completed')
 
         print(f"  - Running: {running_jobs.get('total', 0)}")
         print(f"  - Pending: {pending_jobs.get('total', 0)}")
@@ -197,7 +197,7 @@ def test_job_management_scenario():
         print("\nStep 3: Monitoring specific jobs...")
         for name, job_id in jobs:
             for i in range(3):
-                status = server.get_job_status.fn(job_id)
+                status = server.get_job_status(job_id)
                 print(f"  {name}: {status['status']}")
                 time.sleep(1)
 
@@ -205,7 +205,7 @@ def test_job_management_scenario():
         print("\nStep 4: Checking job logs...")
         for name, job_id in jobs:
             try:
-                logs = server.get_job_log.fn(job_id, tail=5)
+                logs = server.get_job_log(job_id, tail=5)
                 log_count = len(logs.get('logs', []))
                 print(f"  {name}: {log_count} log lines available")
             except Exception as e:
@@ -235,7 +235,7 @@ def test_error_handling_scenario():
         # Test 1: Invalid file path
         print("Test 1: Invalid file handling...")
         try:
-            result = server.analyze_rna_structure.fn(pdb_file="nonexistent.pdb")
+            result = server.analyze_rna_structure(pdb_file="nonexistent.pdb")
             print(f"  Result: {result['status']}")
         except Exception as e:
             print(f"  ✓ Properly caught error: {str(e)[:100]}...")
@@ -243,7 +243,7 @@ def test_error_handling_scenario():
         # Test 2: Invalid parameters
         print("\nTest 2: Invalid parameter handling...")
         try:
-            result = server.generate_rna_sequences.fn(
+            result = server.generate_rna_sequences(
                 num_sequences=-5,  # Invalid negative value
                 sequence_length=0   # Invalid zero length
             )
@@ -254,7 +254,7 @@ def test_error_handling_scenario():
         # Test 3: Job status for non-existent job
         print("\nTest 3: Non-existent job handling...")
         try:
-            status = server.get_job_status.fn("nonexistent_job_id")
+            status = server.get_job_status("nonexistent_job_id")
             print(f"  Status: {status['status']}")
         except Exception as e:
             print(f"  ✓ Properly caught error: {str(e)[:100]}...")
@@ -262,7 +262,7 @@ def test_error_handling_scenario():
         # Test 4: Resource limits
         print("\nTest 4: Resource limit handling...")
         try:
-            result = server.generate_rna_sequences.fn(
+            result = server.generate_rna_sequences(
                 num_sequences=10000,  # Large number
                 sequence_length=1000   # Large length
             )
@@ -292,7 +292,7 @@ def test_data_flow_scenario():
 
         # Generate sequences and analyze them
         print("Step 1: Generate sequences...")
-        sequences = server.generate_rna_sequences.fn(
+        sequences = server.generate_rna_sequences(
             num_sequences=3,
             sequence_length=25
         )
@@ -305,14 +305,14 @@ def test_data_flow_scenario():
 
             # Get structure analysis
             print("  - Running structure analysis...")
-            structure_result = server.analyze_rna_structure.fn(
+            structure_result = server.analyze_rna_structure(
                 pdb_file="examples/data/sample_rna.pdb"
             )
             print(f"    Result: {structure_result['status']}")
 
             # Submit dependent jobs
             print("  - Submitting dependent jobs...")
-            job = server.submit_rna_inverse_folding.fn(
+            job = server.submit_rna_inverse_folding(
                 pdb_file="examples/data/sample_rna.pdb",
                 n_samples=2,
                 job_name="data_flow_test"
@@ -384,3 +384,5 @@ if __name__ == "__main__":
     print("\n" + "=" * 60)
     print("TEST COMPLETE")
     print("=" * 60)
+    if success_count != len(scenarios):
+        sys.exit(1)

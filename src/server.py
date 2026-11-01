@@ -497,23 +497,37 @@ def validate_pdb_file(pdb_file: str) -> dict:
         if not pdb_file.lower().endswith('.pdb'):
             return {"status": "warning", "message": "File doesn't have .pdb extension"}
 
-        # Basic content validation
-        rna_residues = []
+        # Basic content validation. Count each residue once and use the first
+        # model, matching the structure-analysis entrypoint.
+        rna_residues = {}
         total_atoms = 0
         valid_rna_residues = {'A', 'G', 'C', 'U', 'DA', 'DG', 'DC', 'DT'}
+        model_seen = False
 
         with open(pdb_file, 'r') as f:
             for line_num, line in enumerate(f, 1):
+                if line.startswith('MODEL'):
+                    if model_seen:
+                        break
+                    model_seen = True
+                    continue
+                if line.startswith('ENDMDL') and model_seen:
+                    break
                 if line.startswith('ATOM') or line.startswith('HETATM'):
                     total_atoms += 1
                     if len(line) >= 26:
                         res_name = line[17:20].strip()
                         if res_name in valid_rna_residues:
-                            rna_residues.append(res_name)
+                            residue_key = (
+                                line[21:22].strip(),
+                                line[22:26].strip(),
+                                line[26:27].strip(),
+                            )
+                            rna_residues.setdefault(residue_key, res_name)
 
         # Convert DNA to RNA for counting
         rna_count = {}
-        for res in rna_residues:
+        for res in rna_residues.values():
             if res.startswith('D'):
                 res = res[1:]
                 if res == 'T':

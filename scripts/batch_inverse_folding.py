@@ -5,7 +5,6 @@ Batch RNA Inverse Folding - Process multiple PDB files for sequence generation
 
 import os
 import sys
-import json
 import argparse
 import random
 import logging
@@ -15,6 +14,7 @@ from rna_inverse_folding_minimal import (
     get_default_config,
     run_rna_inverse_folding,
 )
+from rna_utils import save_json_results
 
 def main():
     parser = argparse.ArgumentParser(description='Batch RNA Inverse Folding')
@@ -23,6 +23,8 @@ def main():
     parser.add_argument('--output-dir', required=True, help='Output directory for results')
 
     args = parser.parse_args()
+    if args.n_samples < 1:
+        parser.error("--n-samples must be at least 1")
 
     input_files = list(args.input_file)
     output_dir = Path(args.output_dir)
@@ -65,18 +67,36 @@ def main():
 
         results["results"].append(file_result)
 
-    # Save batch results
+    # Save both outputs through temporary files so a failed FASTA write cannot
+    # leave a JSON file that already claims completion.
     results_file = output_dir / "batch_inverse_folding_results.json"
-    with open(results_file, 'w') as f:
-        json.dump(results, f, indent=2)
-
-    # Save sequences in FASTA format
     fasta_file = output_dir / "batch_sequences.fasta"
-    with open(fasta_file, 'w') as f:
-        for file_result in results["results"]:
-            for seq in file_result["generated_sequences"]:
-                f.write(f">{seq['sequence_id']}|{file_result['file']}|recovery={seq['recovery_rate']}\n")
-                f.write(f"{seq['sequence']}\n")
+    temporary_results_file = output_dir / f".{results_file.name}.tmp"
+    temporary_fasta_file = output_dir / f".{fasta_file.name}.tmp"
+    try:
+        with open(temporary_fasta_file, 'w') as f:
+            for file_result in results["results"]:
+                recovery_rates = file_result.get("recovery_rates", [])
+                for index, sequence in enumerate(file_result["generated_sequences"]):
+                    if isinstance(sequence, dict):
+                        sequence_id = sequence.get("sequence_id", index + 1)
+                        sequence_text = sequence["sequence"]
+                        recovery = sequence.get("recovery_rate")
+                    else:
+                        sequence_id = index + 1
+                        sequence_text = sequence
+                        recovery = recovery_rates[index] if index < len(recovery_rates) else None
+                    f.write(
+                        f">{Path(file_result['file']).stem}_{sequence_id}|"
+                        f"{file_result['file']}|recovery={recovery}\n"
+                    )
+                    f.write(f"{sequence_text}\n")
+        save_json_results(results, str(temporary_results_file))
+        os.replace(temporary_fasta_file, fasta_file)
+        os.replace(temporary_results_file, results_file)
+    finally:
+        temporary_results_file.unlink(missing_ok=True)
+        temporary_fasta_file.unlink(missing_ok=True)
 
     print(f"✓ Batch inverse folding completed")
     print(f"✓ Results saved to: {results_file}")

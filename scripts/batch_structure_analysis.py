@@ -5,12 +5,12 @@ Batch RNA Structure Analysis - Process multiple PDB files
 
 import os
 import sys
-import json
 import argparse
 import logging
 from pathlib import Path
 
 from rna_structure_analysis import analyze_rna_structure
+from rna_utils import save_json_results
 
 def main():
     parser = argparse.ArgumentParser(description='Batch RNA Structure Analysis')
@@ -62,8 +62,12 @@ def main():
 
     # Save batch results
     results_file = output_dir / "batch_results.json"
-    with open(results_file, 'w') as f:
-        json.dump(results, f, indent=2)
+    temporary_results_file = output_dir / f".{results_file.name}.tmp"
+    try:
+        save_json_results(results, str(temporary_results_file))
+        os.replace(temporary_results_file, results_file)
+    finally:
+        temporary_results_file.unlink(missing_ok=True)
 
     print(f"✓ Batch analysis completed")
     print(f"✓ Results saved to: {results_file}")

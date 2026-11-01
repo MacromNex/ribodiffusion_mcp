@@ -16,7 +16,7 @@ def test_batch_structure_analysis():
 
         # Submit a batch structure analysis job
         submit_tool = server.submit_batch_structure_analysis
-        job_result = submit_tool.fn(
+        job_result = submit_tool(
             input_files=[
                 'examples/data/sample_rna.pdb',
                 'examples/data/sample_rna.pdb'  # Same file for testing
@@ -39,7 +39,7 @@ def test_batch_structure_analysis():
         check_interval = 10
 
         for i in range(max_checks):
-            status_result = status_tool.fn(job_id)
+            status_result = status_tool(job_id)
             print(f"Check {i+1}: {status_result.get('status')} - {status_result.get('message', 'No message')}")
 
             if status_result.get('status') == 'completed':
@@ -59,7 +59,7 @@ def test_batch_structure_analysis():
         # Get batch job results
         print("Getting batch job results...")
         result_tool = server.get_job_result
-        final_result = result_tool.fn(job_id)
+        final_result = result_tool(job_id)
         print(f"✓ Batch final result: {json.dumps(final_result, indent=2)}")
 
         return True, {
@@ -90,7 +90,7 @@ def test_batch_rna_inverse_folding():
 
         # Submit a batch inverse folding job
         submit_tool = server.submit_batch_inverse_folding
-        job_result = submit_tool.fn(
+        job_result = submit_tool(
             input_files=input_files,
             output_dir=None,
             n_samples=2,
@@ -111,7 +111,7 @@ def test_batch_rna_inverse_folding():
         check_interval = 10
 
         for i in range(max_checks):
-            status_result = status_tool.fn(job_id)
+            status_result = status_tool(job_id)
             print(f"Check {i+1}: {status_result.get('status')} - {status_result.get('message', 'No message')}")
 
             if status_result.get('status') in ['completed', 'failed']:
@@ -128,11 +128,11 @@ def test_batch_rna_inverse_folding():
         # Get batch job results or logs if failed
         print("Getting batch inverse folding results...")
         result_tool = server.get_job_result
-        final_result = result_tool.fn(job_id)
+        final_result = result_tool(job_id)
 
         # Also get logs to understand any failures
         log_tool = server.get_job_log
-        log_result = log_tool.fn(job_id, tail=20)
+        log_result = log_tool(job_id, tail=20)
 
         print(f"✓ Batch inverse folding result: {json.dumps(final_result, indent=2)}")
         print(f"✓ Batch job logs (last 20 lines): {json.dumps(log_result, indent=2)}")
@@ -162,20 +162,20 @@ def test_list_jobs_filtering():
 
         # Test listing all jobs
         print("1. Testing list all jobs...")
-        all_jobs = list_tool.fn()
+        all_jobs = list_tool()
         print(f"✓ Total jobs: {all_jobs.get('total', 0)}")
 
         # Test filtering by status
         statuses = ['pending', 'running', 'completed', 'failed']
         for status in statuses:
             print(f"2. Testing list jobs with status '{status}'...")
-            filtered_jobs = list_tool.fn(status=status)
+            filtered_jobs = list_tool(status=status)
             count = filtered_jobs.get('total', 0)
             print(f"✓ Found {count} jobs with status '{status}'")
 
         return True, {
             'all_jobs_count': all_jobs.get('total', 0),
-            'status_counts': {status: list_tool.fn(status=status).get('total', 0)
+            'status_counts': {status: list_tool(status=status).get('total', 0)
                              for status in statuses}
         }
 
@@ -195,7 +195,7 @@ def test_job_cancellation():
 
         # Submit a long-running job for cancellation
         submit_tool = server.submit_rna_inverse_folding
-        job_result = submit_tool.fn(
+        job_result = submit_tool(
             pdb_file='examples/data/sample_rna.pdb',
             output_dir=None,
             n_samples=10,  # More samples = longer running
@@ -215,17 +215,17 @@ def test_job_cancellation():
 
         # Check initial status
         status_tool = server.get_job_status
-        initial_status = status_tool.fn(job_id)
+        initial_status = status_tool(job_id)
         print(f"✓ Initial job status: {initial_status.get('status')}")
 
         # Cancel the job
         cancel_tool = server.cancel_job
-        cancel_result = cancel_tool.fn(job_id)
+        cancel_result = cancel_tool(job_id)
         print(f"✓ Cancellation result: {json.dumps(cancel_result, indent=2)}")
 
         # Check final status
         time.sleep(1)
-        final_status = status_tool.fn(job_id)
+        final_status = status_tool(job_id)
         print(f"✓ Final job status after cancellation: {final_status.get('status')}")
 
         return True, {
@@ -265,7 +265,6 @@ if __name__ == "__main__":
             success_count += 1
         elif success == "timeout":
             print(f"⏱️ {test_name}: TIMEOUT (job may still be running)")
-            success_count += 0.5  # Partial success
         else:
             print(f"✗ {test_name}: FAILED")
             if isinstance(result, dict) and 'error' in result:
@@ -275,7 +274,6 @@ if __name__ == "__main__":
 
     if success_count == len(results):
         print("🎉 All batch processing workflows working correctly!")
-    elif success_count >= len(results) * 0.7:  # 70% success rate
-        print("⚠️ Most batch processing workflows working (some may need longer to complete)")
     else:
         print("❌ Batch processing workflows need fixes")
+        sys.exit(1)

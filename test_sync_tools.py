@@ -1,153 +1,159 @@
 #!/usr/bin/env python3
-"""
-Test sync tools directly by calling their functions
-"""
-import sys
-sys.path.insert(0, '.')
+"""Exercise the synchronous MCP tools through the FastMCP 4 client."""
+
+from __future__ import annotations
+
+import asyncio
+import atexit
 import json
+import os
+import shutil
+import sys
+import tempfile
+from pathlib import Path
 
-def test_validate_pdb():
-    """Test PDB validation"""
-    print("Testing validate_pdb_file...")
+from fastmcp import Client
+from fastmcp.client.transports import StdioTransport
 
-    try:
-        # Import the module and call the wrapped function
-        import src.server as server
 
-        # Get the tool and call its function
-        tool = server.validate_pdb_file
-        result = tool.fn('examples/data/sample_rna.pdb')
-        print("✓ validate_pdb_file result:")
-        print(json.dumps(result, indent=2))
-        return result
+ROOT = Path(__file__).resolve().parent
+SERVER = ROOT / "src" / "server.py"
+DEFAULT_TEMP_ROOT = Path("/data1024/macromnex/tmp/ribodiffusion_mcp")
+EXPECTED_TOOLS = {
+    "analyze_rna_structure",
+    "cancel_job",
+    "generate_rna_sequences",
+    "get_example_data",
+    "get_job_log",
+    "get_job_result",
+    "get_job_status",
+    "inverse_fold_rna_minimal",
+    "list_jobs",
+    "submit_batch_inverse_folding",
+    "submit_batch_structure_analysis",
+    "submit_rna_inverse_folding",
+    "submit_sequence_generation",
+    "validate_pdb_file",
+}
 
-    except Exception as e:
-        print(f"✗ validate_pdb_file failed: {e}")
-        return None
 
-def test_get_example_data():
-    """Test get example data"""
-    print("\nTesting get_example_data...")
+def normalize_result(result):
+    if getattr(result, "structured_content", None) is not None:
+        return result.structured_content
+    if hasattr(result, "model_dump"):
+        return result.model_dump(mode="json")
+    return result
 
-    try:
-        import src.server as server
 
-        # Get the tool and call its function
-        tool = server.get_example_data
-        result = tool.fn()
-        print("✓ get_example_data result:")
-        print(json.dumps(result, indent=2))
-        return result
+async def main() -> int:
+    temp_root = Path(
+        os.environ.get("RIBODIFFUSION_TMP_ROOT", str(DEFAULT_TEMP_ROOT))
+    )
+    temp_root.mkdir(parents=True, exist_ok=True)
+    temporary_root = Path(
+        tempfile.mkdtemp(prefix="ribodiffusion-sync-", dir=temp_root)
+    )
+    atexit.register(shutil.rmtree, temporary_root, ignore_errors=True)
+    env = os.environ.copy()
+    env.update(
+        {
+            "PYTHONPATH": str(ROOT),
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "RIBODIFFUSION_JOBS_DIR": str(temporary_root / "jobs"),
+            "TMPDIR": str(temporary_root),
+        }
+    )
+    transport = StdioTransport(
+        command=sys.executable,
+        args=[str(SERVER)],
+        cwd=str(ROOT),
+        env=env,
+    )
+    checks = []
+    sample = os.environ.get(
+        "RIBODIFFUSION_TEST_PDB",
+        str(ROOT / "examples" / "data" / "sample_rna.pdb"),
+    )
 
-    except Exception as e:
-        print(f"✗ get_example_data failed: {e}")
-        return None
+    async with Client(transport, timeout=120) as client:
+        tools = await client.list_tools()
+        tool_names = {tool.name for tool in tools}
+        if tool_names != EXPECTED_TOOLS:
+            print(f"Tool discovery mismatch: {sorted(tool_names)}", file=sys.stderr)
+            return 1
 
-def test_analyze_rna_structure():
-    """Test RNA structure analysis"""
-    print("\nTesting analyze_rna_structure...")
+        async def run_check(name: str, tool: str, arguments: dict, validate) -> None:
+            print(f"Testing {name}...")
+            try:
+                result = normalize_result(
+                    await client.call_tool(
+                        tool, arguments, raise_on_error=False
+                    )
+                )
+                if validate(result):
+                    checks.append(True)
+                    print(f"PASS {name}")
+                    print(json.dumps(result, indent=2, default=str))
+                else:
+                    checks.append(False)
+                    print(f"FAIL {name}: unexpected payload {result}", file=sys.stderr)
+            except Exception as exc:
+                checks.append(False)
+                print(f"FAIL {name}: {type(exc).__name__}: {exc}", file=sys.stderr)
 
-    try:
-        import src.server as server
-
-        # Get the tool and call its function
-        tool = server.analyze_rna_structure
-        result = tool.fn(
-            pdb_file='examples/data/sample_rna.pdb',
-            chain=None,
-            output_file=None,
-            compute_contacts=True,
-            compute_secondary_structure=True
+        await run_check(
+            "validate_pdb_file",
+            "validate_pdb_file",
+            {"pdb_file": sample},
+            lambda result: result.get("status") == "success"
+            and result.get("rna_residues") == 2,
         )
-        print("✓ analyze_rna_structure result:")
-        print(json.dumps(result, indent=2))
-        return result
-
-    except Exception as e:
-        print(f"✗ analyze_rna_structure failed: {e}")
-        import traceback
-        traceback.print_exc()
-        return None
-
-def test_generate_rna_sequences():
-    """Test RNA sequence generation"""
-    print("\nTesting generate_rna_sequences...")
-
-    try:
-        import src.server as server
-
-        # Get the tool and call its function
-        tool = server.generate_rna_sequences
-        result = tool.fn(
-            num_sequences=3,
-            sequence_length=20,
-            nucleotide_frequencies=None,
-            output_file=None
+        await run_check(
+            "get_example_data",
+            "get_example_data",
+            {},
+            lambda result: result.get("status") == "success"
+            and bool(result.get("files")),
         )
-        print("✓ generate_rna_sequences result:")
-        print(json.dumps(result, indent=2))
-        return result
-
-    except Exception as e:
-        print(f"✗ generate_rna_sequences failed: {e}")
-        import traceback
-        traceback.print_exc()
-        return None
-
-def test_inverse_fold_rna_minimal():
-    """Test minimal inverse folding"""
-    print("\nTesting inverse_fold_rna_minimal...")
-
-    try:
-        import src.server as server
-
-        # Get the tool and call its function
-        tool = server.inverse_fold_rna_minimal
-        result = tool.fn(
-            pdb_file='examples/data/sample_rna.pdb',
-            output_file=None,
-            n_samples=2,
-            temperature=1.0
+        await run_check(
+            "analyze_rna_structure",
+            "analyze_rna_structure",
+            {
+                "pdb_file": sample,
+                "output_file": str(temporary_root / "analysis"),
+                "compute_contacts": True,
+                "compute_secondary_structure": False,
+            },
+            lambda result: result.get("status") == "success",
         )
-        print("✓ inverse_fold_rna_minimal result:")
-        print(json.dumps(result, indent=2))
-        return result
+        await run_check(
+            "generate_rna_sequences",
+            "generate_rna_sequences",
+            {
+                "num_sequences": 3,
+                "sequence_length": 20,
+                "output_file": str(temporary_root / "sequences"),
+            },
+            lambda result: result.get("status") == "success"
+            and len(result.get("sequences", [])) == 3,
+        )
+        await run_check(
+            "inverse_fold_rna_minimal",
+            "inverse_fold_rna_minimal",
+            {
+                "pdb_file": sample,
+                "n_samples": 2,
+                "temperature": 1.0,
+                "output_file": str(temporary_root / "inverse"),
+            },
+            lambda result: len(result.get("generated_sequences", [])) == 2
+            and result.get("generation_mode") == "heuristic_mock",
+        )
 
-    except Exception as e:
-        print(f"✗ inverse_fold_rna_minimal failed: {e}")
-        import traceback
-        traceback.print_exc()
-        return None
+    passed = sum(checks)
+    print(f"\nResults: {passed}/{len(checks)} tests passed")
+    return 0 if passed == len(checks) else 1
+
 
 if __name__ == "__main__":
-    print("RiboDiffusion MCP Sync Tools Test")
-    print("=" * 50)
-
-    results = {}
-
-    # Test all sync tools
-    results['validate_pdb'] = test_validate_pdb()
-    results['get_example_data'] = test_get_example_data()
-    results['analyze_structure'] = test_analyze_rna_structure()
-    results['generate_sequences'] = test_generate_rna_sequences()
-    results['inverse_folding'] = test_inverse_fold_rna_minimal()
-
-    # Summary
-    print("\n" + "=" * 50)
-    print("SYNC TOOLS TEST SUMMARY")
-    print("=" * 50)
-
-    success_count = 0
-    for test_name, result in results.items():
-        if result and result.get('status') == 'success':
-            print(f"✓ {test_name}: PASSED")
-            success_count += 1
-        else:
-            print(f"✗ {test_name}: FAILED")
-
-    print(f"\nResults: {success_count}/{len(results)} tests passed")
-
-    if success_count == len(results):
-        print("🎉 All sync tools working correctly!")
-    else:
-        print("⚠️ Some sync tools need fixes")
+    raise SystemExit(asyncio.run(main()))

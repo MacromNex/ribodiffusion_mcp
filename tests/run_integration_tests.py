@@ -1,304 +1,297 @@
 #!/usr/bin/env python3
-"""
-Automated integration test runner for RiboDiffusion MCP server.
-"""
+"""Integration tests for the RiboDiffusion MCP server."""
+
+from __future__ import annotations
 
 import asyncio
 import json
-import subprocess
+import os
+import shutil
 import sys
-import time
+import tempfile
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, Any, List
+from typing import Any, Dict
+
+from fastmcp import Client
+from fastmcp.client.transports import StdioTransport
+
+
+EXPECTED_TOOLS = {
+    "analyze_rna_structure",
+    "cancel_job",
+    "generate_rna_sequences",
+    "get_example_data",
+    "get_job_log",
+    "get_job_result",
+    "get_job_status",
+    "inverse_fold_rna_minimal",
+    "list_jobs",
+    "submit_batch_inverse_folding",
+    "submit_batch_structure_analysis",
+    "submit_rna_inverse_folding",
+    "submit_sequence_generation",
+    "validate_pdb_file",
+}
+DEFAULT_TEMP_ROOT = Path("/data1024/macromnex/tmp/ribodiffusion_mcp")
+
+
+def normalize_result(result):
+    if getattr(result, "structured_content", None) is not None:
+        return result.structured_content
+    if hasattr(result, "model_dump"):
+        return result.model_dump(mode="json")
+    return result
+
 
 class MCPTestRunner:
     def __init__(self, server_path: str):
-        self.server_path = Path(server_path)
+        self.server_path = Path(server_path).resolve()
         self.mcp_root = self.server_path.parent.parent
+        temp_root = Path(
+            os.environ.get("RIBODIFFUSION_TMP_ROOT", str(DEFAULT_TEMP_ROOT))
+        )
+        temp_root.mkdir(parents=True, exist_ok=True)
+        self.temporary_root = Path(
+            tempfile.mkdtemp(prefix="ribodiffusion-integration-", dir=temp_root)
+        )
         self.results = {
             "test_date": datetime.now().isoformat(),
-            "server_path": str(server_path),
+            "server_path": str(self.server_path),
             "server_name": "RiboDiffusion",
             "tests": {},
             "issues": [],
-            "summary": {}
+            "summary": {},
         }
 
     def log_result(self, test_name: str, status: str, details: Dict[str, Any]):
-        """Log test result."""
         self.results["tests"][test_name] = {
             "status": status,
             "timestamp": datetime.now().isoformat(),
-            **details
+            **details,
         }
         print(f"[{status.upper()}] {test_name}")
         if status == "failed" and "error" in details:
             print(f"  Error: {details['error']}")
 
+    def _client(self, operation):
+        async def main():
+            env = os.environ.copy()
+            env.update(
+                {
+                    "PYTHONPATH": str(self.mcp_root),
+                    "PYTHONDONTWRITEBYTECODE": "1",
+                    "RIBODIFFUSION_JOBS_DIR": str(self.temporary_root / "jobs"),
+                    "TMPDIR": str(self.temporary_root),
+                }
+            )
+            transport = StdioTransport(
+                command=sys.executable,
+                args=[str(self.server_path)],
+                cwd=str(self.mcp_root),
+                env=env,
+            )
+            async with Client(transport, timeout=120) as client:
+                return await operation(client)
+
+        return asyncio.run(main())
+
     def test_server_startup(self) -> bool:
-        """Test that server starts and imports without errors."""
         try:
-            # Test server imports
-            cmd = [
-                sys.executable, "-c",
-                f"import sys; sys.path.insert(0, '{self.mcp_root}'); "
-                f"from src.server import mcp; print(f'Server loaded with {{len(await mcp.get_tools())}} tools')"
-            ]
-            result = subprocess.run(cmd, capture_output=True, text=True, timeout=30, cwd=self.mcp_root)
-
-            if result.returncode == 0:
-                self.log_result("server_startup", "passed", {
-                    "output": result.stdout.strip(),
-                    "startup_time": "< 30s"
-                })
-                return True
-            else:
-                self.log_result("server_startup", "failed", {
-                    "error": result.stderr,
-                    "stdout": result.stdout,
-                    "return_code": result.returncode
-                })
-                return False
-
-        except subprocess.TimeoutExpired:
-            self.log_result("server_startup", "failed", {"error": "Server startup timeout (> 30s)"})
-            return False
-        except Exception as e:
-            self.log_result("server_startup", "failed", {"error": str(e)})
+            tools = self._client(lambda client: client.list_tools())
+            passed = len(tools) == len(EXPECTED_TOOLS)
+            self.log_result(
+                "server_startup",
+                "passed" if passed else "failed",
+                {"tools_found": len(tools), "startup_time": "< 30s"},
+            )
+            return passed
+        except Exception as exc:
+            self.log_result("server_startup", "failed", {"error": str(exc)})
             return False
 
     def test_tool_listing(self) -> bool:
-        """Test that all expected tools are available."""
         try:
-            cmd = [
-                sys.executable, "-c",
-                f"import sys, asyncio; sys.path.insert(0, '{self.mcp_root}'); "
-                f"from src.server import mcp; "
-                f"async def main(): tools = await mcp.get_tools(); print(json.dumps(list(tools.keys()))); "
-                f"asyncio.run(main())"
-            ]
-            result = subprocess.run(cmd, capture_output=True, text=True, timeout=30, cwd=self.mcp_root)
-
-            if result.returncode == 0:
-                tools = json.loads(result.stdout.strip())
-                expected_tools = [
-                    "get_job_status", "get_job_result", "get_job_log", "cancel_job", "list_jobs",
-                    "analyze_rna_structure", "generate_rna_sequences", "inverse_fold_rna_minimal",
-                    "submit_rna_inverse_folding", "submit_sequence_generation",
-                    "submit_batch_structure_analysis", "submit_batch_inverse_folding",
-                    "validate_pdb_file", "get_example_data"
-                ]
-
-                missing = [tool for tool in expected_tools if tool not in tools]
-                extra = [tool for tool in tools if tool not in expected_tools]
-
-                if not missing:
-                    self.log_result("tool_listing", "passed", {
-                        "tools_found": len(tools),
-                        "all_expected_present": True,
-                        "extra_tools": extra
-                    })
-                    return True
-                else:
-                    self.log_result("tool_listing", "failed", {
-                        "tools_found": len(tools),
+            tools = self._client(lambda client: client.list_tools())
+            names = {tool.name for tool in tools}
+            missing = sorted(EXPECTED_TOOLS - names)
+            extra = sorted(names - EXPECTED_TOOLS)
+            if missing:
+                self.log_result(
+                    "tool_listing",
+                    "failed",
+                    {
+                        "tools_found": len(names),
                         "missing_tools": missing,
-                        "extra_tools": extra
-                    })
-                    return False
-            else:
-                self.log_result("tool_listing", "failed", {
-                    "error": result.stderr,
-                    "return_code": result.returncode
-                })
+                        "extra_tools": extra,
+                    },
+                )
                 return False
-
-        except Exception as e:
-            self.log_result("tool_listing", "failed", {"error": str(e)})
+            self.log_result(
+                "tool_listing",
+                "passed",
+                {
+                    "tools_found": len(names),
+                    "all_expected_present": True,
+                    "extra_tools": extra,
+                },
+            )
+            return True
+        except Exception as exc:
+            self.log_result("tool_listing", "failed", {"error": str(exc)})
             return False
 
     def test_example_data(self) -> bool:
-        """Test that example data is accessible."""
         try:
             examples_dir = self.mcp_root / "examples" / "data"
-            if not examples_dir.exists():
-                self.log_result("example_data", "failed", {"error": "Examples directory not found"})
-                return False
-
-            files = list(examples_dir.glob("*"))
+            files = list(examples_dir.glob("*")) if examples_dir.exists() else []
             if not files:
-                self.log_result("example_data", "failed", {"error": "No example files found"})
+                self.log_result(
+                    "example_data",
+                    "failed",
+                    {"error": "Example data not found"},
+                )
                 return False
-
-            self.log_result("example_data", "passed", {
-                "examples_dir": str(examples_dir),
-                "files_found": len(files),
-                "file_types": list(set(f.suffix for f in files))
-            })
+            self.log_result(
+                "example_data",
+                "passed",
+                {
+                    "examples_dir": str(examples_dir),
+                    "files_found": len(files),
+                    "file_types": sorted({file.suffix for file in files}),
+                },
+            )
             return True
-
-        except Exception as e:
-            self.log_result("example_data", "failed", {"error": str(e)})
+        except Exception as exc:
+            self.log_result("example_data", "failed", {"error": str(exc)})
             return False
 
     def test_sync_tool_execution(self) -> bool:
-        """Test execution of synchronous tools."""
-        try:
-            # Create test script for tool execution
-            test_script = f"""
-import sys
-sys.path.insert(0, '{self.mcp_root}')
-from src.server import mcp
-import json
+        sample = str(self.mcp_root / "examples" / "data" / "sample_rna.pdb")
 
-# Test get_example_data tool
-try:
-    result = mcp.get_tool('get_example_data').func()
-    print("TOOL_SUCCESS: get_example_data", json.dumps(result))
-except Exception as e:
-    print("TOOL_ERROR: get_example_data", str(e))
-
-# Test validate_pdb_file with test file
-try:
-    pdb_file = '{self.mcp_root / "examples" / "data" / "sample_rna.pdb"}'
-    result = mcp.get_tool('validate_pdb_file').func(pdb_file)
-    print("TOOL_SUCCESS: validate_pdb_file", json.dumps(result))
-except Exception as e:
-    print("TOOL_ERROR: validate_pdb_file", str(e))
-"""
-
-            result = subprocess.run(
-                [sys.executable, "-c", test_script],
-                capture_output=True, text=True, timeout=60,
-                cwd=self.mcp_root
+        async def operation(client):
+            examples = normalize_result(
+                await client.call_tool("get_example_data", {})
             )
+            validation = normalize_result(
+                await client.call_tool(
+                    "validate_pdb_file", {"pdb_file": sample}
+                )
+            )
+            return examples, validation
 
-            if result.returncode == 0:
-                successes = [line for line in result.stdout.split('\n') if line.startswith('TOOL_SUCCESS:')]
-                errors = [line for line in result.stdout.split('\n') if line.startswith('TOOL_ERROR:')]
-
-                self.log_result("sync_tool_execution", "passed" if not errors else "partial", {
-                    "tools_tested": len(successes) + len(errors),
-                    "successes": len(successes),
-                    "errors": len(errors),
-                    "error_details": errors if errors else None
-                })
-                return len(errors) == 0
-            else:
-                self.log_result("sync_tool_execution", "failed", {
-                    "error": result.stderr,
-                    "stdout": result.stdout
-                })
-                return False
-
-        except Exception as e:
-            self.log_result("sync_tool_execution", "failed", {"error": str(e)})
+        try:
+            examples, validation = self._client(operation)
+            passed = (
+                examples.get("status") == "success"
+                and validation.get("status") == "success"
+                and validation.get("rna_residues") == 2
+            )
+            self.log_result(
+                "sync_tool_execution",
+                "passed" if passed else "failed",
+                {
+                    "tools_tested": 2,
+                    "successes": int(examples.get("status") == "success")
+                    + int(validation.get("status") == "success"),
+                    "validation": validation,
+                },
+            )
+            return passed
+        except Exception as exc:
+            self.log_result(
+                "sync_tool_execution",
+                "failed",
+                {"error": str(exc)},
+            )
             return False
 
     def test_job_management(self) -> bool:
-        """Test job management functionality."""
         try:
-            # Test job listing
-            cmd = [
-                sys.executable, "-c",
-                f"import sys; sys.path.insert(0, '{self.mcp_root}'); "
-                f"from src.server import mcp; "
-                f"result = mcp.get_tool('list_jobs').func(); "
-                f"print('Jobs listed successfully:', result.get('status', 'unknown'))"
-            ]
-            result = subprocess.run(cmd, capture_output=True, text=True, timeout=30, cwd=self.mcp_root)
-
-            if result.returncode == 0 and "successfully" in result.stdout:
-                self.log_result("job_management", "passed", {
-                    "list_jobs_working": True,
-                    "output": result.stdout.strip()
-                })
-                return True
-            else:
-                self.log_result("job_management", "failed", {
-                    "error": result.stderr or "Unexpected output",
-                    "stdout": result.stdout
-                })
-                return False
-
-        except Exception as e:
-            self.log_result("job_management", "failed", {"error": str(e)})
+            result = self._client(
+                lambda client: client.call_tool("list_jobs", {})
+            )
+            result = normalize_result(result)
+            passed = result.get("status") == "success"
+            self.log_result(
+                "job_management",
+                "passed" if passed else "failed",
+                {
+                    "list_jobs_working": passed,
+                    "total_jobs": result.get("total"),
+                },
+            )
+            return passed
+        except Exception as exc:
+            self.log_result("job_management", "failed", {"error": str(exc)})
             return False
 
     def run_all_tests(self) -> Dict[str, Any]:
-        """Run all integration tests."""
-        print(f"Starting RiboDiffusion MCP Integration Tests...")
+        print("Starting RiboDiffusion MCP Integration Tests...")
         print(f"Test Date: {self.results['test_date']}")
         print(f"Server: {self.results['server_path']}")
         print("-" * 60)
 
-        # Run tests in order
         test_methods = [
             self.test_server_startup,
             self.test_tool_listing,
             self.test_example_data,
             self.test_sync_tool_execution,
-            self.test_job_management
+            self.test_job_management,
         ]
-
-        passed = 0
-        for test_method in test_methods:
-            if test_method():
-                passed += 1
-
-        # Generate summary
+        passed = sum(1 for test_method in test_methods if test_method())
         total = len(test_methods)
         self.results["summary"] = {
             "total_tests": total,
             "passed": passed,
             "failed": total - passed,
-            "pass_rate": f"{passed/total*100:.1f}%" if total > 0 else "N/A",
-            "ready_for_production": passed == total
+            "pass_rate": f"{passed / total * 100:.1f}%" if total else "N/A",
+            "all_passed": passed == total,
         }
-
         print("-" * 60)
         print(f"Test Summary: {passed}/{total} passed ({self.results['summary']['pass_rate']})")
-
         if passed == total:
-            print("✅ All tests passed - MCP server ready for production!")
+            print("All integration tests passed.")
         else:
-            print(f"❌ {total - passed} tests failed - please review issues above")
-
+            print(f"{total - passed} tests failed - review issues above")
         return self.results
 
-    def save_report(self, output_file: str = None):
-        """Save test report to file."""
+    def save_report(self, output_file: str | None = None) -> Path:
         if output_file is None:
-            output_file = f"reports/step7_integration_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
-
+            report_dir = Path(
+                os.environ.get(
+                    "RIBODIFFUSION_TEST_REPORT_DIR",
+                    str(DEFAULT_TEMP_ROOT / "reports"),
+                )
+            )
+            report_dir.mkdir(parents=True, exist_ok=True)
+            output_file = os.environ.get(
+                "RIBODIFFUSION_TEST_REPORT",
+                str(
+                    report_dir
+                    / f"step7_integration_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
+                ),
+            )
         output_path = Path(output_file)
         output_path.parent.mkdir(parents=True, exist_ok=True)
-
-        with open(output_path, 'w') as f:
-            json.dump(self.results, f, indent=2)
-
+        output_path.write_text(json.dumps(self.results, indent=2) + "\n")
         print(f"\nTest report saved to: {output_path}")
         return output_path
 
-def main():
-    """Main test runner."""
-    if len(sys.argv) > 1:
-        server_path = sys.argv[1]
-    else:
-        server_path = "src/server.py"
+    def cleanup(self) -> None:
+        shutil.rmtree(self.temporary_root, ignore_errors=True)
 
+
+def main() -> None:
+    server_path = sys.argv[1] if len(sys.argv) > 1 else "src/server.py"
     runner = MCPTestRunner(server_path)
-    results = runner.run_all_tests()
+    try:
+        results = runner.run_all_tests()
+        runner.save_report()
+    finally:
+        runner.cleanup()
+    raise SystemExit(0 if results["summary"]["all_passed"] else 1)
 
-    # Save report
-    report_path = runner.save_report()
-
-    # Exit with appropriate code
-    if results["summary"]["ready_for_production"]:
-        sys.exit(0)
-    else:
-        sys.exit(1)
 
 if __name__ == "__main__":
     main()

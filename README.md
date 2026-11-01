@@ -529,11 +529,28 @@ claude mcp add RiboDiffusion -- $(pwd)/env/bin/python $(pwd)/src/server.py
 **Problem:** Tools not working
 ```bash
 # Test server directly
-python -c "
-import sys; sys.path.append('src')
-from server import mcp
-print([tool.name for tool in mcp.tools])
-"
+python - <<'PY'
+import asyncio
+import sys
+from pathlib import Path
+
+from fastmcp import Client
+from fastmcp.client.transports import StdioTransport
+
+
+async def main():
+    transport = StdioTransport(
+        command=sys.executable,
+        args=[str(Path("src/server.py").resolve())],
+        cwd=str(Path.cwd()),
+    )
+    async with Client(transport) as client:
+        tools = await client.list_tools()
+        print([tool.name for tool in tools])
+
+
+asyncio.run(main())
+PY
 ```
 
 ### Job Issues

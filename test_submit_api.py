@@ -17,7 +17,7 @@ def test_submit_inverse_folding():
         # Step 1: Submit job
         print("Step 1: Submitting RNA inverse folding job...")
         submit_tool = server.submit_rna_inverse_folding
-        job_result = submit_tool.fn(
+        job_result = submit_tool(
             pdb_file='examples/data/sample_rna.pdb',
             output_dir=None,
             n_samples=2,
@@ -40,7 +40,7 @@ def test_submit_inverse_folding():
         check_interval = 10  # 10 seconds between checks
 
         for i in range(max_checks):
-            status_result = status_tool.fn(job_id)
+            status_result = status_tool(job_id)
             print(f"Check {i+1}: {status_result.get('status')} - {status_result.get('message', 'No message')}")
 
             if status_result.get('status') == 'completed':
@@ -62,13 +62,13 @@ def test_submit_inverse_folding():
         # Step 3: Get job results
         print("\nStep 3: Getting job results...")
         result_tool = server.get_job_result
-        final_result = result_tool.fn(job_id)
+        final_result = result_tool(job_id)
         print(f"✓ Final result: {json.dumps(final_result, indent=2)}")
 
         # Step 4: Get job logs
         print("\nStep 4: Getting job logs...")
         log_tool = server.get_job_log
-        log_result = log_tool.fn(job_id, tail=10)
+        log_result = log_tool(job_id, tail=10)
         print(f"✓ Job logs (last 10 lines): {json.dumps(log_result, indent=2)}")
 
         return True, {
@@ -96,7 +96,7 @@ def test_submit_sequence_generation():
         # Step 1: Submit job
         print("Step 1: Submitting sequence generation job...")
         submit_tool = server.submit_sequence_generation
-        job_result = submit_tool.fn(
+        job_result = submit_tool(
             num_sequences=20,
             sequence_length=50,
             output_dir=None,
@@ -117,7 +117,7 @@ def test_submit_sequence_generation():
         check_interval = 10
 
         for i in range(max_checks):
-            status_result = status_tool.fn(job_id)
+            status_result = status_tool(job_id)
             print(f"Check {i+1}: {status_result.get('status')} - {status_result.get('message', 'No message')}")
 
             if status_result.get('status') == 'completed':
@@ -136,7 +136,7 @@ def test_submit_sequence_generation():
         # Step 3: Get job results
         print("\nStep 3: Getting job results...")
         result_tool = server.get_job_result
-        final_result = result_tool.fn(job_id)
+        final_result = result_tool(job_id)
         print(f"✓ Final result: {json.dumps(final_result, indent=2)}")
 
         return True, {
@@ -162,12 +162,12 @@ def test_job_management():
         # Test list_jobs
         print("Testing list_jobs...")
         list_tool = server.list_jobs
-        jobs_result = list_tool.fn()
+        jobs_result = list_tool()
         print(f"✓ All jobs: {json.dumps(jobs_result, indent=2)}")
 
         # Test list_jobs with status filter
         print("\nTesting list_jobs with status filter...")
-        completed_jobs = list_tool.fn(status='completed')
+        completed_jobs = list_tool(status='completed')
         print(f"✓ Completed jobs: {json.dumps(completed_jobs, indent=2)}")
 
         return True, {
@@ -204,7 +204,6 @@ if __name__ == "__main__":
             success_count += 1
         elif success == "timeout":
             print(f"⏱️ {test_name}: TIMEOUT (job may still be running)")
-            success_count += 0.5  # Partial success
         else:
             print(f"✗ {test_name}: FAILED")
             if isinstance(result, dict) and 'error' in result:
@@ -214,7 +213,6 @@ if __name__ == "__main__":
 
     if success_count == len(results):
         print("🎉 All submit API workflows working correctly!")
-    elif success_count >= len(results) * 0.7:  # 70% success rate
-        print("⚠️ Most submit API workflows working (some may need longer to complete)")
     else:
         print("❌ Submit API workflows need fixes")
+        sys.exit(1)

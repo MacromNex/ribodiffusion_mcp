@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -268,7 +270,7 @@ def test_batch_scripts_fail_for_missing_inputs(tmp_path: Path) -> None:
         [
             str(PYTHON),
             str(SCRIPTS / "batch_structure_analysis.py"),
-            "--batch-input",
+            "--input-file",
             missing,
             "--output-dir",
             str(tmp_path / "batch-structure"),
@@ -284,7 +286,7 @@ def test_batch_scripts_fail_for_missing_inputs(tmp_path: Path) -> None:
         [
             str(PYTHON),
             str(SCRIPTS / "batch_structure_analysis.py"),
-            "--batch-input",
+            "--input-file",
             str(broken_input),
             "--output-dir",
             str(tmp_path / "batch-malformed"),
@@ -300,7 +302,7 @@ def test_batch_scripts_fail_for_missing_inputs(tmp_path: Path) -> None:
         [
             str(PYTHON),
             str(SCRIPTS / "batch_inverse_folding.py"),
-            "--batch-input",
+            "--input-file",
             missing,
             "--output-dir",
             str(tmp_path / "batch-folding"),
@@ -310,6 +312,290 @@ def test_batch_scripts_fail_for_missing_inputs(tmp_path: Path) -> None:
         timeout=30,
     )
     assert folding.returncode != 0
+
+
+def test_batch_structure_cli_writes_parseable_json(tmp_path: Path) -> None:
+    output = tmp_path / "batch"
+    result = subprocess.run(
+        [
+            str(PYTHON),
+            str(SCRIPTS / "batch_structure_analysis.py"),
+            "--input-file",
+            str(ROOT / "examples" / "data" / "sample_rna.pdb"),
+            "--input-file",
+            str(ROOT / "examples" / "data" / "R1107.pdb"),
+            "--output-dir",
+            str(output),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    payload = json.loads((output / "batch_results.json").read_text())
+    assert payload["status"] == "completed"
+    assert payload["num_files"] == 2
+    assert len(payload["results"]) == 2
+    assert payload["results"][1]["statistics"]["total_residues"] == 69
+
+
+def test_batch_structure_preserves_existing_json_when_write_fails(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import batch_structure_analysis
+
+    output = tmp_path / "batch-atomic"
+    output.mkdir()
+    final = output / "batch_results.json"
+    final.write_text('{"old": true}\n')
+
+    def fail_write(*args, **kwargs):
+        raise RuntimeError("intentional serialization failure")
+
+    monkeypatch.setattr(batch_structure_analysis, "save_json_results", fail_write)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "batch_structure_analysis.py",
+            "--input-file",
+            str(ROOT / "examples" / "data" / "sample_rna.pdb"),
+            "--output-dir",
+            str(output),
+        ],
+    )
+    with pytest.raises(RuntimeError, match="intentional"):
+        batch_structure_analysis.main()
+    assert final.read_text() == '{"old": true}\n'
+    assert not list(output.glob(".*.tmp"))
+
+
+def test_batch_inverse_cli_writes_fasta_for_string_sequences(tmp_path: Path) -> None:
+    output = tmp_path / "batch-fold"
+    result = subprocess.run(
+        [
+            str(PYTHON),
+            str(SCRIPTS / "batch_inverse_folding.py"),
+            "--input-file",
+            str(ROOT / "examples" / "data" / "sample_rna.pdb"),
+            "--input-file",
+            str(ROOT / "examples" / "data" / "R1107.pdb"),
+            "--n-samples",
+            "1",
+            "--output-dir",
+            str(output),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    payload = json.loads((output / "batch_inverse_folding_results.json").read_text())
+    assert payload["num_files"] == 2
+    assert len(payload["results"]) == 2
+    fasta = (output / "batch_sequences.fasta").read_text()
+    assert fasta.count(">") == 2
+    assert "sample_rna" in fasta
+    assert "R1107" in fasta
+
+
+def test_batch_inverse_preserves_existing_outputs_when_json_fails(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import batch_inverse_folding
+
+    output = tmp_path / "batch-fold-atomic"
+    output.mkdir()
+    final_json = output / "batch_inverse_folding_results.json"
+    final_fasta = output / "batch_sequences.fasta"
+    final_json.write_text('{"old": true}\n')
+    final_fasta.write_text(">old\nACGU\n")
+
+    def fail_write(*args, **kwargs):
+        raise RuntimeError("intentional serialization failure")
+
+    monkeypatch.setattr(batch_inverse_folding, "save_json_results", fail_write)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "batch_inverse_folding.py",
+            "--input-file",
+            str(ROOT / "examples" / "data" / "sample_rna.pdb"),
+            "--n-samples",
+            "1",
+            "--output-dir",
+            str(output),
+        ],
+    )
+    with pytest.raises(RuntimeError, match="intentional"):
+        batch_inverse_folding.main()
+    assert final_json.read_text() == '{"old": true}\n'
+    assert final_fasta.read_text() == ">old\nACGU\n"
+    assert not list(output.glob(".*.tmp"))
+
+
+@pytest.mark.parametrize("n_samples", [0, -1])
+def test_batch_inverse_rejects_non_positive_samples(
+    tmp_path: Path, n_samples: int
+) -> None:
+    output = tmp_path / f"batch-fold-{n_samples}"
+    result = subprocess.run(
+        [
+            str(PYTHON),
+            str(SCRIPTS / "batch_inverse_folding.py"),
+            "--input-file",
+            str(ROOT / "examples" / "data" / "sample_rna.pdb"),
+            "--n-samples",
+            str(n_samples),
+            "--output-dir",
+            str(output),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode != 0
+    assert not (output / "batch_inverse_folding_results.json").exists()
+    assert not (output / "batch_sequences.fasta").exists()
+
+
+def test_validate_pdb_file_counts_unique_residues() -> None:
+    import server
+
+    result = server.validate_pdb_file(str(ROOT / "examples" / "data" / "R1107.pdb"))
+    assert result["status"] == "success"
+    assert result["total_atoms"] == 1461
+    assert result["rna_residues"] == 69
+    assert sum(result["rna_composition"].values()) == 69
+
+
+def test_validate_pdb_file_uses_first_model(tmp_path: Path) -> None:
+    import server
+
+    sample = ROOT / "examples" / "data" / "sample_rna.pdb"
+    atoms = [
+        line
+        for line in sample.read_text().splitlines()
+        if line.startswith(("ATOM", "HETATM"))
+    ]
+    multiline = tmp_path / "multi_model.pdb"
+    multiline.write_text(
+        "\n".join(
+            [
+                "MODEL        1",
+                *atoms,
+                "ENDMDL",
+                "MODEL        2",
+                *atoms,
+                "ENDMDL",
+                "END",
+            ]
+        )
+        + "\n"
+    )
+    result = server.validate_pdb_file(str(multiline))
+    assert result["total_atoms"] == len(atoms)
+    assert result["rna_residues"] == 2
+    assert result["rna_composition"] == {"A": 1, "U": 1}
+
+
+def test_readme_tool_listing_command_uses_fastmcp_client() -> None:
+    readme = (ROOT / "README.md").read_text()
+    match = re.search(r"```bash\n(# Test server directly\n.*?)```", readme, re.DOTALL)
+    assert match is not None
+    command = match.group(1)
+    env = os.environ.copy()
+    env["PATH"] = f"{PYTHON.parent}:{env.get('PATH', '')}"
+    result = subprocess.run(
+        ["bash", "-lc", command],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    tools = set(ast.literal_eval(result.stdout.strip()))
+    assert len(tools) == 14
+    assert "validate_pdb_file" in tools
+
+
+def test_sync_tools_self_test_exits_success() -> None:
+    result = subprocess.run(
+        [str(PYTHON), str(ROOT / "test_sync_tools.py")],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "Results: 5/5 tests passed" in result.stdout
+
+
+def test_sync_tools_self_test_exits_nonzero_on_failure(tmp_path: Path) -> None:
+    env = os.environ.copy()
+    env["RIBODIFFUSION_TEST_PDB"] = str(tmp_path / "missing.pdb")
+    result = subprocess.run(
+        [str(PYTHON), str(ROOT / "test_sync_tools.py")],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert result.returncode != 0
+    assert "Results: 5/5 tests passed" not in result.stdout
+    assert "tests passed" in result.stdout
+
+
+def test_integration_runner_uses_supported_fastmcp_api(tmp_path: Path) -> None:
+    result = subprocess.run(
+        [
+            str(PYTHON),
+            str(ROOT / "tests" / "run_integration_tests.py"),
+            str(ROOT / "src" / "server.py"),
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "Test Summary: 5/5 passed" in result.stdout
+
+
+def test_integration_runner_exits_nonzero_on_failure(tmp_path: Path) -> None:
+    project = tmp_path / "broken-project"
+    server = project / "src" / "server.py"
+    server.parent.mkdir(parents=True)
+    server.write_text("raise SystemExit('intentional startup failure')\n")
+    result = subprocess.run(
+        [
+            str(PYTHON),
+            str(ROOT / "tests" / "run_integration_tests.py"),
+            str(server),
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert result.returncode != 0
+    assert "Test Summary: 0/5 passed" in result.stdout
+
+
+def test_no_removed_fastmcp_tool_api_patterns() -> None:
+    offenders = []
+    current_test = Path(__file__).resolve()
+    for path in sorted(ROOT.glob("test_*.py")) + sorted((ROOT / "tests").glob("*.py")):
+        if path.resolve() == current_test:
+            continue
+        text = path.read_text()
+        for pattern in (".fn(", ".func(", "mcp.tools", "get_tools(", "get_tool("):
+            if pattern in text:
+                offenders.append(f"{path.relative_to(ROOT)}: {pattern}")
+    assert not offenders, offenders
 
 
 def test_server_translates_full_model_arguments_without_duplicate_output(tmp_path: Path) -> None:
