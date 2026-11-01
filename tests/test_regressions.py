@@ -521,6 +521,31 @@ def test_readme_tool_listing_command_uses_fastmcp_client() -> None:
     assert "validate_pdb_file" in tools
 
 
+def test_readme_job_directory_command_uses_configured_storage(
+    tmp_path: Path,
+) -> None:
+    readme = (ROOT / "README.md").read_text()
+    match = re.search(
+        r"```bash\n(# Check the configured job directory\n.*?)```",
+        readme,
+        re.DOTALL,
+    )
+    assert match is not None
+    jobs_dir = tmp_path / "configured-jobs"
+    env = os.environ.copy()
+    env["RIBODIFFUSION_JOBS_DIR"] = str(jobs_dir)
+    result = subprocess.run(
+        ["bash", "-lc", match.group(1)],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert jobs_dir.is_dir()
+
+
 def test_sync_tools_self_test_exits_success() -> None:
     result = subprocess.run(
         [str(PYTHON), str(ROOT / "test_sync_tools.py")],

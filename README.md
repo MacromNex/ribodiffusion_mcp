@@ -46,8 +46,12 @@ RiboDiffusion MCP provides RNA structure analysis, sequence generation, and inve
 │       ├── rna_inverse_folding_results/ # Example results
 │       └── inference_ribodiffusion.py  # Config file
 ├── reports/                            # Setup and analysis reports
-└── jobs/                              # Job storage directory (future)
+└── ...                                # Source files only; jobs use external storage
 ```
+
+Job data is not stored in the checkout. It lives in
+`RIBODIFFUSION_JOBS_DIR`, defaulting to
+`/data1024/macromnex/runtime/ribodiffusion_mcp/jobs`.
 
 ---
 
@@ -557,11 +561,13 @@ PY
 
 **Problem:** Job stuck in pending
 ```bash
-# Check job directory
-ls -la jobs/
+# Check the configured job directory
+JOBS_DIR="${RIBODIFFUSION_JOBS_DIR:-/data1024/macromnex/runtime/ribodiffusion_mcp/jobs}"
+mkdir -p "$JOBS_DIR"
+ls -la "$JOBS_DIR"
 
 # View recent job logs
-find jobs/ -name "job.log" -exec tail -20 {} \;
+find "$JOBS_DIR" -name "job.log" -type f -exec tail -20 {} \;
 ```
 
 **Problem:** Job failed
