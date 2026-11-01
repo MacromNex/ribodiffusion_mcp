@@ -34,6 +34,7 @@ EXPECTED_TOOLS = {
     "validate_pdb_file",
 }
 DEFAULT_TEMP_ROOT = Path("/data1024/macromnex/tmp/ribodiffusion_mcp")
+ALLOWED_STORAGE_ROOT = Path("/data1024").resolve()
 
 
 def normalize_result(result):
@@ -44,12 +45,20 @@ def normalize_result(result):
     return result
 
 
+def resolve_storage_path(value: str | Path, label: str) -> Path:
+    path = Path(value).expanduser().resolve()
+    if not path.is_relative_to(ALLOWED_STORAGE_ROOT):
+        raise ValueError(f"{label} must be under /data1024: {path}")
+    return path
+
+
 class MCPTestRunner:
     def __init__(self, server_path: str):
         self.server_path = Path(server_path).resolve()
         self.mcp_root = self.server_path.parent.parent
-        temp_root = Path(
-            os.environ.get("RIBODIFFUSION_TMP_ROOT", str(DEFAULT_TEMP_ROOT))
+        temp_root = resolve_storage_path(
+            os.environ.get("RIBODIFFUSION_TMP_ROOT", str(DEFAULT_TEMP_ROOT)),
+            "temporary root",
         )
         temp_root.mkdir(parents=True, exist_ok=True)
         self.temporary_root = Path(
@@ -258,11 +267,12 @@ class MCPTestRunner:
 
     def save_report(self, output_file: str | None = None) -> Path:
         if output_file is None:
-            report_dir = Path(
+            report_dir = resolve_storage_path(
                 os.environ.get(
                     "RIBODIFFUSION_TEST_REPORT_DIR",
                     str(DEFAULT_TEMP_ROOT / "reports"),
-                )
+                ),
+                "report directory",
             )
             report_dir.mkdir(parents=True, exist_ok=True)
             output_file = os.environ.get(
@@ -272,7 +282,7 @@ class MCPTestRunner:
                     / f"step7_integration_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
                 ),
             )
-        output_path = Path(output_file)
+        output_path = resolve_storage_path(output_file, "report path")
         output_path.parent.mkdir(parents=True, exist_ok=True)
         output_path.write_text(json.dumps(self.results, indent=2) + "\n")
         print(f"\nTest report saved to: {output_path}")

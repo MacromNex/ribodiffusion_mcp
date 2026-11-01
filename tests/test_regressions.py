@@ -549,6 +549,29 @@ def test_sync_tools_self_test_exits_nonzero_on_failure(tmp_path: Path) -> None:
     assert "tests passed" in result.stdout
 
 
+def test_self_test_runners_reject_temp_root_outside_data() -> None:
+    env = os.environ.copy()
+    env["RIBODIFFUSION_TMP_ROOT"] = "/tmp/ribodiffusion-forbidden"
+    for command in (
+        [str(PYTHON), str(ROOT / "test_sync_tools.py")],
+        [
+            str(PYTHON),
+            str(ROOT / "tests" / "run_integration_tests.py"),
+            str(ROOT / "src" / "server.py"),
+        ],
+    ):
+        result = subprocess.run(
+            command,
+            cwd=ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert result.returncode != 0
+        assert "must be under /data1024" in result.stderr
+
+
 def test_integration_runner_uses_supported_fastmcp_api(tmp_path: Path) -> None:
     result = subprocess.run(
         [

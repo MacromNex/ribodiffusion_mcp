@@ -19,6 +19,7 @@ from fastmcp.client.transports import StdioTransport
 ROOT = Path(__file__).resolve().parent
 SERVER = ROOT / "src" / "server.py"
 DEFAULT_TEMP_ROOT = Path("/data1024/macromnex/tmp/ribodiffusion_mcp")
+ALLOWED_STORAGE_ROOT = Path("/data1024").resolve()
 EXPECTED_TOOLS = {
     "analyze_rna_structure",
     "cancel_job",
@@ -45,11 +46,18 @@ def normalize_result(result):
     return result
 
 
-async def main() -> int:
-    temp_root = Path(
+def resolve_temp_root() -> Path:
+    root = Path(
         os.environ.get("RIBODIFFUSION_TMP_ROOT", str(DEFAULT_TEMP_ROOT))
-    )
-    temp_root.mkdir(parents=True, exist_ok=True)
+    ).expanduser().resolve()
+    if not root.is_relative_to(ALLOWED_STORAGE_ROOT):
+        raise ValueError(f"temporary root must be under /data1024: {root}")
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+async def main() -> int:
+    temp_root = resolve_temp_root()
     temporary_root = Path(
         tempfile.mkdtemp(prefix="ribodiffusion-sync-", dir=temp_root)
     )
