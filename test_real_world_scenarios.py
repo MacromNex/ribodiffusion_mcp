@@ -12,10 +12,30 @@ This script tests realistic workflows that users would perform:
 
 import sys
 sys.path.insert(0, '.')
+import atexit
 import json
+import os
+import shutil
 import time
 import tempfile
 from pathlib import Path
+
+
+TEST_PARENT = Path(
+    os.environ.get(
+        "RIBODIFFUSION_TMP_ROOT",
+        "/data1024/macromnex/tmp/ribodiffusion_mcp",
+    )
+)
+TEST_PARENT.mkdir(parents=True, exist_ok=True)
+TEST_ROOT = Path(
+    tempfile.mkdtemp(
+        prefix="ribodiffusion-real-world-",
+        dir=TEST_PARENT,
+    )
+)
+atexit.register(shutil.rmtree, TEST_ROOT, ignore_errors=True)
+os.environ.setdefault("RIBODIFFUSION_JOBS_DIR", str(TEST_ROOT / "jobs"))
 
 def test_rna_analysis_pipeline():
     """Test complete RNA analysis pipeline."""
@@ -29,7 +49,8 @@ def test_rna_analysis_pipeline():
         # Step 1: Analyze RNA structure
         print("Step 1: Analyzing RNA structure...")
         analyze_result = server.analyze_rna_structure(
-            pdb_file="examples/data/sample_rna.pdb"
+            pdb_file="examples/data/sample_rna.pdb",
+            output_file=str(TEST_ROOT / "analysis"),
         )
         print(f"✓ Structure analysis completed: {analyze_result['status']}")
         print(f"  - Chain count: {analyze_result.get('chain_count', 'N/A')}")
@@ -39,7 +60,8 @@ def test_rna_analysis_pipeline():
         print("\nStep 2: Generating RNA sequences...")
         generate_result = server.generate_rna_sequences(
             num_sequences=5,
-            sequence_length=30
+            sequence_length=30,
+            output_file=str(TEST_ROOT / "generated"),
         )
         print(f"✓ Sequence generation completed: {generate_result['status']}")
         print(f"  - Generated {generate_result.get('num_sequences', 0)} sequences")
@@ -48,7 +70,9 @@ def test_rna_analysis_pipeline():
         print("\nStep 3: Submitting inverse folding job...")
         inverse_job = server.submit_rna_inverse_folding(
             pdb_file="examples/data/sample_rna.pdb",
+            output_dir=str(TEST_ROOT / "inverse"),
             n_samples=3,
+            device="cpu",
             job_name="pipeline_inverse_folding"
         )
         print(f"✓ Inverse folding job submitted: {inverse_job['job_id']}")
@@ -98,6 +122,7 @@ def test_batch_processing_workflow():
         print("\nStep 1: Batch structure analysis...")
         batch_analysis = server.submit_batch_structure_analysis(
             input_files=input_files,
+            output_dir=str(TEST_ROOT / "batch-analysis"),
             job_name="real_world_batch_analysis"
         )
         analysis_job_id = batch_analysis['job_id']
@@ -107,6 +132,7 @@ def test_batch_processing_workflow():
         print("\nStep 2: Batch inverse folding...")
         batch_folding = server.submit_batch_inverse_folding(
             input_files=input_files,
+            output_dir=str(TEST_ROOT / "batch-folding"),
             n_samples=2,
             job_name="real_world_batch_folding"
         )
@@ -160,20 +186,24 @@ def test_job_management_scenario():
         # Quick job
         job1 = server.generate_rna_sequences(
             num_sequences=3,
-            sequence_length=20
+            sequence_length=20,
+            output_file=str(TEST_ROOT / "job-manager-generated"),
         )
         print(f"✓ Quick job completed immediately")
 
         # Background jobs
         job2 = server.submit_rna_inverse_folding(
             pdb_file="examples/data/sample_rna.pdb",
+            output_dir=str(TEST_ROOT / "job-manager-inverse"),
             n_samples=2,
+            device="cpu",
             job_name="mgmt_test_job_2"
         )
         jobs.append(('mgmt_test_job_2', job2['job_id']))
 
         job3 = server.submit_batch_structure_analysis(
             input_files=["examples/data/sample_rna.pdb"] * 2,
+            output_dir=str(TEST_ROOT / "job-manager-batch"),
             job_name="mgmt_test_job_3"
         )
         jobs.append(('mgmt_test_job_3', job3['job_id']))
@@ -263,10 +293,15 @@ def test_error_handling_scenario():
         print("\nTest 4: Resource limit handling...")
         try:
             result = server.generate_rna_sequences(
-                num_sequences=10000,  # Large number
-                sequence_length=1000   # Large length
+                num_sequences=10001,
+                sequence_length=1001,
             )
-            print(f"  Result: {result['status']} (may timeout)")
+            if result.get('status') != 'error':
+                return {
+                    'status': 'failed',
+                    'error': f'out-of-range request was accepted: {result}',
+                }
+            print(f"  Result: {result['status']} (rejected at validation)")
         except Exception as e:
             print(f"  ✓ Properly handled large request: {str(e)[:100]}...")
 
@@ -294,7 +329,8 @@ def test_data_flow_scenario():
         print("Step 1: Generate sequences...")
         sequences = server.generate_rna_sequences(
             num_sequences=3,
-            sequence_length=25
+            sequence_length=25,
+            output_file=str(TEST_ROOT / "data-flow-generated"),
         )
 
         if sequences['status'] == 'success':
@@ -306,7 +342,8 @@ def test_data_flow_scenario():
             # Get structure analysis
             print("  - Running structure analysis...")
             structure_result = server.analyze_rna_structure(
-                pdb_file="examples/data/sample_rna.pdb"
+                pdb_file="examples/data/sample_rna.pdb",
+                output_file=str(TEST_ROOT / "data-flow-analysis"),
             )
             print(f"    Result: {structure_result['status']}")
 
@@ -314,7 +351,9 @@ def test_data_flow_scenario():
             print("  - Submitting dependent jobs...")
             job = server.submit_rna_inverse_folding(
                 pdb_file="examples/data/sample_rna.pdb",
+                output_dir=str(TEST_ROOT / "data-flow-inverse"),
                 n_samples=2,
+                device="cpu",
                 job_name="data_flow_test"
             )
             print(f"    Job submitted: {job['job_id']}")

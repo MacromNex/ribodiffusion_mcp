@@ -3,9 +3,30 @@
 
 import sys
 sys.path.insert(0, '.')
+import atexit
 import json
+import os
+import shutil
+import tempfile
 import time
 from pathlib import Path
+
+
+TEST_PARENT = Path(
+    os.environ.get(
+        "RIBODIFFUSION_TMP_ROOT",
+        "/data1024/macromnex/tmp/ribodiffusion_mcp",
+    )
+)
+TEST_PARENT.mkdir(parents=True, exist_ok=True)
+TEST_ROOT = Path(
+    tempfile.mkdtemp(
+        prefix="ribodiffusion-batch-tests-",
+        dir=TEST_PARENT,
+    )
+)
+atexit.register(shutil.rmtree, TEST_ROOT, ignore_errors=True)
+os.environ.setdefault("RIBODIFFUSION_JOBS_DIR", str(TEST_ROOT / "jobs"))
 
 def test_batch_structure_analysis():
     """Test batch structure analysis workflow."""
@@ -21,12 +42,12 @@ def test_batch_structure_analysis():
                 'examples/data/sample_rna.pdb',
                 'examples/data/sample_rna.pdb'  # Same file for testing
             ],
-            output_dir=None,
+            output_dir=str(TEST_ROOT / "batch-structure"),
             job_name='test_batch_structure_analysis'
         )
         print(f"✓ Batch submission result: {json.dumps(job_result, indent=2)}")
 
-        if job_result.get('status') != 'success':
+        if job_result.get('status') != 'submitted':
             return False, job_result
 
         job_id = job_result['job_id']
@@ -92,13 +113,13 @@ def test_batch_rna_inverse_folding():
         submit_tool = server.submit_batch_inverse_folding
         job_result = submit_tool(
             input_files=input_files,
-            output_dir=None,
+            output_dir=str(TEST_ROOT / "batch-inverse"),
             n_samples=2,
             job_name='test_batch_inverse_folding'
         )
         print(f"✓ Batch inverse folding submission result: {json.dumps(job_result, indent=2)}")
 
-        if job_result.get('status') != 'success':
+        if job_result.get('status') != 'submitted':
             return False, job_result
 
         job_id = job_result['job_id']
@@ -193,18 +214,16 @@ def test_job_cancellation():
     try:
         import src.server as server
 
-        # Submit a long-running job for cancellation
-        submit_tool = server.submit_rna_inverse_folding
+        # Submit a long-running model-free job for cancellation.
+        submit_tool = server.submit_sequence_generation
         job_result = submit_tool(
-            pdb_file='examples/data/sample_rna.pdb',
-            output_dir=None,
-            n_samples=10,  # More samples = longer running
-            sampling_steps=50,  # More steps = longer running
-            device='auto',
+            num_sequences=10000,
+            sequence_length=1000,
+            output_dir=str(TEST_ROOT / "cancellation"),
             job_name='test_cancellation'
         )
 
-        if job_result.get('status') != 'success':
+        if job_result.get('status') != 'submitted':
             return False, job_result
 
         job_id = job_result['job_id']

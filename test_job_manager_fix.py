@@ -1,117 +1,80 @@
 #!/usr/bin/env python3
-"""Test to reproduce and fix job manager status tracking issue."""
+"""Verify job status tracking through the configured job directory."""
 
+from __future__ import annotations
+
+import atexit
+import os
+import shutil
 import sys
-sys.path.insert(0, '.')
-import json
+import tempfile
 import time
-import threading
 from pathlib import Path
 
-def test_manual_fix():
-    """Manually fix the stuck jobs to test the fix."""
-    print("Manually fixing stuck job statuses...")
 
-    jobs_dir = Path("jobs")
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "src"))
 
-    for job_dir in jobs_dir.iterdir():
-        if job_dir.is_dir():
-            job_id = job_dir.name
-            metadata_file = job_dir / "metadata.json"
-            log_file = job_dir / "job.log"
-
-            if not metadata_file.exists():
-                continue
-
-            with open(metadata_file) as f:
-                metadata = json.load(f)
-
-            # Only fix jobs stuck in "running" status
-            if metadata["status"] != "running":
-                continue
-
-            print(f"\nFixing job {job_id}...")
-
-            # Check log to determine actual status
-            if log_file.exists():
-                with open(log_file) as f:
-                    log_content = f.read()
-
-                if "completed successfully" in log_content:
-                    metadata["status"] = "completed"
-                    print(f"  → Set status to 'completed'")
-                elif any(error_indicator in log_content for error_indicator in
-                        ["Traceback", "ModuleNotFoundError", "Error", "Exception"]):
-                    metadata["status"] = "failed"
-                    # Extract error message from log
-                    lines = log_content.strip().split('\n')
-                    error_line = next((line for line in lines if any(err in line for err in
-                                     ["Error", "Exception", "ModuleNotFoundError"])), lines[-1])
-                    metadata["error"] = error_line
-                    print(f"  → Set status to 'failed' with error: {error_line}")
-
-                # Set completion time
-                from datetime import datetime
-                metadata["completed_at"] = datetime.now().isoformat()
-
-                # Save fixed metadata
-                with open(metadata_file, 'w') as f:
-                    json.dump(metadata, f, indent=2)
-
-                print(f"  ✓ Fixed metadata for job {job_id}")
-
-def test_job_manager_with_debugging():
-    """Test job manager with enhanced debugging."""
-    print("\nTesting job manager with debugging...")
-
-    # Import job manager
-    from src.jobs.manager import job_manager
-
-    # Submit a simple test job that should complete quickly
-    print("Submitting test job...")
-    result = job_manager.submit_job(
-        script_path="scripts/rna_sequence_generation.py",
-        args={"num_sequences": 2, "sequence_length": 10},
-        job_name="debug_test"
+temp_parent = Path(
+    os.environ.get(
+        "RIBODIFFUSION_TMP_ROOT",
+        "/data1024/macromnex/tmp/ribodiffusion_mcp",
     )
+)
+temp_parent.mkdir(parents=True, exist_ok=True)
+temporary_root = Path(
+    tempfile.mkdtemp(
+        prefix="ribodiffusion-job-manager-",
+        dir=temp_parent,
+    )
+)
+atexit.register(shutil.rmtree, temporary_root, ignore_errors=True)
+os.environ["RIBODIFFUSION_JOBS_DIR"] = str(temporary_root / "jobs")
 
-    if result.get("status") != "submitted":
-        print(f"✗ Job submission failed: {result}")
-        return
 
-    job_id = result["job_id"]
-    print(f"✓ Job submitted with ID: {job_id}")
+def main() -> int:
+    from jobs.manager import job_manager
 
-    # Monitor job with shorter intervals
-    print("Monitoring job status...")
-    for i in range(10):  # 10 seconds max
-        status_result = job_manager.get_job_status(job_id)
-        print(f"  Check {i+1}: {status_result.get('status')}")
+    print(f"Configured jobs directory: {job_manager.jobs_dir}")
+    if not job_manager.jobs_dir.is_dir():
+        print("FAIL: jobs directory was not created", file=sys.stderr)
+        return 1
 
-        if status_result.get("status") in ["completed", "failed"]:
-            print(f"✓ Job finished: {status_result}")
+    submitted = job_manager.submit_job(
+        script_path=str(ROOT / "scripts" / "rna_sequence_generation.py"),
+        args={
+            "num_sequences": 2,
+            "sequence_length": 10,
+            "output_dir": str(temporary_root / "output"),
+        },
+        job_name="job_manager_status_test",
+    )
+    if submitted.get("status") != "submitted":
+        print(f"FAIL: submission returned {submitted}", file=sys.stderr)
+        return 1
+
+    job_id = submitted["job_id"]
+    deadline = time.monotonic() + 60
+    status = {}
+    while time.monotonic() < deadline:
+        status = job_manager.get_job_status(job_id)
+        if status.get("status") in {"completed", "failed", "cancelled"}:
             break
+        time.sleep(0.2)
 
-        time.sleep(1)
-    else:
-        print("⚠️ Job didn't finish in time, checking final state...")
-        final_status = job_manager.get_job_status(job_id)
-        print(f"Final status: {final_status}")
+    print(f"Terminal status: {status}")
+    if status.get("status") != "completed":
+        print("FAIL: job did not complete successfully", file=sys.stderr)
+        return 1
 
-        # Check log manually
-        job_dir = Path("jobs") / job_id
-        log_file = job_dir / "job.log"
-        if log_file.exists():
-            with open(log_file) as f:
-                log_content = f.read()
-            print(f"Log content: {log_content[-200:]}")  # Last 200 chars
+    result = job_manager.get_job_result(job_id)
+    if result.get("status") != "success":
+        print(f"FAIL: job result was {result}", file=sys.stderr)
+        return 1
+
+    print("PASS: job status tracking completed consistently")
+    return 0
+
 
 if __name__ == "__main__":
-    print("Job Manager Status Tracking Fix Test")
-    print("=" * 50)
-
-    # First, fix the existing stuck jobs
-    test_manual_fix()
-
-    # Then test with a new job to see if the issue persists
-    test_job_manager_with_debugging()
+    raise SystemExit(main())

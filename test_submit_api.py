@@ -4,12 +4,43 @@ Test submit API workflow (submit → status → result)
 """
 import sys
 sys.path.insert(0, '.')
+import atexit
 import json
+import os
+import shutil
+import tempfile
 import time
+from pathlib import Path
+
+
+TEST_PARENT = Path(
+    os.environ.get(
+        "RIBODIFFUSION_TMP_ROOT",
+        "/data1024/macromnex/tmp/ribodiffusion_mcp",
+    )
+)
+TEST_PARENT.mkdir(parents=True, exist_ok=True)
+TEST_ROOT = Path(
+    tempfile.mkdtemp(
+        prefix="ribodiffusion-submit-tests-",
+        dir=TEST_PARENT,
+    )
+)
+atexit.register(shutil.rmtree, TEST_ROOT, ignore_errors=True)
+os.environ.setdefault("RIBODIFFUSION_JOBS_DIR", str(TEST_ROOT / "jobs"))
 
 def test_submit_inverse_folding():
     """Test submit RNA inverse folding workflow"""
     print("Testing submit_rna_inverse_folding workflow...")
+
+    if not (
+        os.environ.get("RIBODIFFUSION_HOME")
+        or Path(
+            "/data1024/macromnex/runtime/ribodiffusion_mcp/reference/RiboDiffusion/main.py"
+        ).exists()
+    ):
+        print("SKIP submit_rna_inverse_folding: official checkpoint unavailable")
+        return True, {"skipped": "checkpoint unavailable"}
 
     try:
         import src.server as server
@@ -19,15 +50,15 @@ def test_submit_inverse_folding():
         submit_tool = server.submit_rna_inverse_folding
         job_result = submit_tool(
             pdb_file='examples/data/sample_rna.pdb',
-            output_dir=None,
+            output_dir=str(TEST_ROOT / "inverse"),
             n_samples=2,
             sampling_steps=20,
-            device='auto',
+            device='cpu',
             job_name='test_inverse_folding'
         )
         print(f"✓ Submit result: {json.dumps(job_result, indent=2)}")
 
-        if job_result.get('status') != 'success':
+        if job_result.get('status') != 'submitted':
             return False, job_result
 
         job_id = job_result['job_id']
@@ -99,12 +130,12 @@ def test_submit_sequence_generation():
         job_result = submit_tool(
             num_sequences=20,
             sequence_length=50,
-            output_dir=None,
+            output_dir=str(TEST_ROOT / "sequences"),
             job_name='test_sequence_generation'
         )
         print(f"✓ Submit result: {json.dumps(job_result, indent=2)}")
 
-        if job_result.get('status') != 'success':
+        if job_result.get('status') != 'submitted':
             return False, job_result
 
         job_id = job_result['job_id']

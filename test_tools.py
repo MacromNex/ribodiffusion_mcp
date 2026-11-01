@@ -1,128 +1,109 @@
 #!/usr/bin/env python3
-"""Test specific MCP tools functionality."""
+"""Test the synchronous MCP tool functions directly."""
 
-import sys
+from __future__ import annotations
+
+import atexit
 import os
+import shutil
+import sys
 import tempfile
 from pathlib import Path
 
-# Add src to path
-script_dir = Path(__file__).parent.resolve()
-sys.path.insert(0, str(script_dir / "src"))
 
-def test_validate_pdb_tool():
-    """Test the validate_pdb_file tool."""
-    try:
-        from server import validate_pdb_file
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "src"))
 
-        # Test with non-existent file
-        result = validate_pdb_file("nonexistent.pdb")
-        print(f"✓ validate_pdb_file handles missing files: {result['status']}")
+temp_parent = Path(
+    os.environ.get(
+        "RIBODIFFUSION_TMP_ROOT",
+        "/data1024/macromnex/tmp/ribodiffusion_mcp",
+    )
+)
+temp_parent.mkdir(parents=True, exist_ok=True)
+temporary_root = Path(
+    tempfile.mkdtemp(
+        prefix="ribodiffusion-tools-",
+        dir=temp_parent,
+    )
+)
+atexit.register(shutil.rmtree, temporary_root, ignore_errors=True)
+os.environ.setdefault(
+    "RIBODIFFUSION_JOBS_DIR", str(temporary_root / "jobs")
+)
 
-        return True
-    except Exception as e:
-        print(f"✗ validate_pdb_file test failed: {e}")
-        return False
 
-def test_get_example_data_tool():
-    """Test the get_example_data tool."""
-    try:
-        from server import get_example_data
+def test_validate_pdb_tool() -> bool:
+    from server import validate_pdb_file
 
-        result = get_example_data()
-        print(f"✓ get_example_data works: {result['status']}")
+    result = validate_pdb_file(str(temporary_root / "missing.pdb"))
+    passed = result.get("status") == "error"
+    print(f"{'PASS' if passed else 'FAIL'} validate_pdb_file: {result.get('status')}")
+    return passed
 
-        return True
-    except Exception as e:
-        print(f"✗ get_example_data test failed: {e}")
-        return False
 
-def test_generate_rna_sequences_tool():
-    """Test the generate_rna_sequences tool."""
-    try:
-        from server import generate_rna_sequences
+def test_get_example_data_tool() -> bool:
+    from server import get_example_data
 
-        # Test with small parameters
-        result = generate_rna_sequences(
-            num_sequences=2,
-            sequence_length=10
-        )
-        print(f"✓ generate_rna_sequences works: {result['status']}")
-        if result['status'] == 'success':
-            print(f"  Generated {len(result.get('sequences', []))} sequences")
+    result = get_example_data()
+    passed = result.get("status") == "success" and bool(result.get("files"))
+    print(f"{'PASS' if passed else 'FAIL'} get_example_data")
+    return passed
 
-        return True
-    except Exception as e:
-        print(f"✗ generate_rna_sequences test failed: {e}")
-        return False
 
-def test_inverse_fold_minimal_tool():
-    """Test the inverse_fold_rna_minimal tool with mock data."""
-    try:
-        from server import inverse_fold_rna_minimal
+def test_generate_rna_sequences_tool() -> bool:
+    from server import generate_rna_sequences
 
-        # Create a minimal test PDB file
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.pdb', delete=False) as f:
-            test_pdb = f.name
-            f.write("""HEADER    RNA                             01-JAN-23   TEST
-ATOM      1  P     A A   1      10.000  10.000  10.000  1.00 10.00           P
-ATOM      2  C4'   A A   1      11.000  11.000  11.000  1.00 10.00           C
-ATOM      3  C1'   A A   1      12.000  12.000  12.000  1.00 10.00           C
-ATOM      4  N9    A A   1      13.000  13.000  13.000  1.00 10.00           N
-END
-""")
+    result = generate_rna_sequences(
+        num_sequences=2,
+        sequence_length=10,
+        output_file=str(temporary_root / "generated"),
+    )
+    passed = (
+        result.get("status") == "success"
+        and len(result.get("sequences", [])) == 2
+    )
+    print(f"{'PASS' if passed else 'FAIL'} generate_rna_sequences")
+    return passed
 
-        try:
-            result = inverse_fold_rna_minimal(test_pdb, n_samples=1)
-            print(f"✓ inverse_fold_rna_minimal works: {result['status']}")
-            if result['status'] == 'success':
-                print(f"  Generated {len(result.get('generated_sequences', []))} sequences")
 
-            return True
-        finally:
-            # Clean up temp file
-            os.unlink(test_pdb)
+def test_inverse_fold_minimal_tool() -> bool:
+    from server import inverse_fold_rna_minimal
 
-    except Exception as e:
-        print(f"✗ inverse_fold_rna_minimal test failed: {e}")
-        return False
+    result = inverse_fold_rna_minimal(
+        str(ROOT / "examples" / "data" / "sample_rna.pdb"),
+        n_samples=1,
+        output_file=str(temporary_root / "inverse"),
+    )
+    passed = (
+        len(result.get("generated_sequences", [])) == 1
+        and result.get("generation_mode") == "heuristic_mock"
+    )
+    print(f"{'PASS' if passed else 'FAIL'} inverse_fold_rna_minimal")
+    return passed
 
-def test_job_management_tools():
-    """Test job management tools."""
-    try:
-        from server import list_jobs, submit_sequence_generation, get_job_status
 
-        # Test list_jobs
-        jobs_result = list_jobs()
-        print(f"✓ list_jobs works: found {jobs_result['total']} jobs")
+def test_job_management_tools() -> bool:
+    from server import list_jobs
 
-        return True
-    except Exception as e:
-        print(f"✗ job management tools test failed: {e}")
-        return False
+    result = list_jobs()
+    passed = result.get("status") == "success" and "total" in result
+    print(f"{'PASS' if passed else 'FAIL'} list_jobs")
+    return passed
 
-def main():
-    """Run all tool tests."""
-    print("Testing RiboDiffusion MCP Tools")
-    print("=" * 40)
 
+def main() -> int:
     tests = [
         test_validate_pdb_tool,
         test_get_example_data_tool,
         test_generate_rna_sequences_tool,
         test_inverse_fold_minimal_tool,
-        test_job_management_tools
+        test_job_management_tools,
     ]
-
-    passed = 0
-    for test in tests:
-        print(f"\nRunning {test.__name__}...")
-        if test():
-            passed += 1
-
+    passed = sum(1 for test in tests if test())
     print(f"\nResults: {passed}/{len(tests)} tool tests passed")
-    return passed == len(tests)
+    return 0 if passed == len(tests) else 1
+
 
 if __name__ == "__main__":
-    success = main()
-    sys.exit(0 if success else 1)
+    raise SystemExit(main())
