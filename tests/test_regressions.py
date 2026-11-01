@@ -209,8 +209,11 @@ def test_minimal_inverse_folding_temperature_changes_sampling(tmp_path: Path) ->
 def test_full_model_fails_closed_without_checkpoint(tmp_path: Path, monkeypatch) -> None:
     import rna_inverse_folding
 
-    monkeypatch.delenv("RIBODIFFUSION_HOME", raising=False)
-    monkeypatch.delenv("RIBODIFFUSION_CHECKPOINT", raising=False)
+    monkeypatch.setattr(
+        rna_inverse_folding,
+        "_resolve_official_home",
+        lambda: (None, None),
+    )
     result = rna_inverse_folding.rna_inverse_folding(
         str(ROOT / "examples" / "data" / "R1107.pdb"),
         output_dir=str(tmp_path / "full"),
@@ -232,6 +235,8 @@ def test_full_model_adapter_uses_official_entrypoint(tmp_path: Path, monkeypatch
     (official / "main.py").write_text(
         "import json, pathlib, sys\n"
         "args = sys.argv\n"
+        "if '--config.device' in args:\n"
+        "    raise SystemExit('config.device must not be overridden')\n"
         "pdb = args[args.index('--PDB_file') + 1]\n"
         "folder = args[args.index('--save_folder') + 1]\n"
         "fasta = pathlib.Path(folder) / 'fasta'\n"

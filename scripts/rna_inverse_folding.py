@@ -406,8 +406,6 @@ def run_official_inference(
         "--config.eval.n_samples", str(n_samples),
         "--config.eval.sampling_steps", str(sampling_steps),
     ]
-    if device == "cpu":
-        cmd.extend(["--config.device", "cpu"])
     env = os.environ.copy()
     if device == "cpu":
         env["CUDA_VISIBLE_DEVICES"] = ""
