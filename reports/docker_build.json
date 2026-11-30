@@ -1,0 +1,32 @@
+{
+  "mcp_name": "ribodiffusion_mcp",
+  "image": "ribodiffusion_mcp:latest",
+  "image_size": "2.41GB (534MB content)",
+  "gpu": false,
+  "docker_args": [],
+  "docker_volumes": [],
+  "weights_baked": [],
+  "smoke_test": {
+    "initialize": "pass",
+    "tools_list": 14,
+    "sync_call": {
+      "tool": "analyze_rna_structure",
+      "result": "pass",
+      "evidence": "R1107.pdb: 69 residues, GC 0.638, chain 0 seq GGGGGCCACAGCAGAAGCGUUCACGUCGCAGCCCC..., C1'-C1' distance matrix (4.60 A neighbours)"
+    },
+    "async_job": {
+      "tool": "submit_batch_structure_analysis",
+      "result": "pass",
+      "evidence": "job completes and get_job_result returns data, but the content is hard-coded mock (num_residues 25, rmsd 1.2, '((((....))))' for the 69-nt R1107) from scripts/batch_structure_analysis.py:29-56; no async tool produces non-mock output"
+    }
+  },
+  "known_issues": [
+    "The MCP never runs the RiboDiffusion model: no script imports repo/RiboDiffusion or loads ckpts/exp_inf.pth. generate_rna_sequences / inverse_fold_rna_minimal / submit_rna_inverse_folding / submit_batch_inverse_folding use random placeholder samplers (scripts/rna_inverse_folding.py:310 mock_diffusion_sampling logs 'Using mock diffusion sampling - this is a placeholder implementation'; scripts/rna_inverse_folding_minimal.py:283; scripts/batch_inverse_folding.py:60). Therefore no weights were baked and the image is CPU-only (the checkpoint is on Google Drive only and would be useless without code changes).",
+    "scripts/batch_structure_analysis.py:29-56 returns hard-coded mock analysis values (num_residues 25+i, rmsd 1.2+0.1i, '((((....))))') instead of analysing the files; only the sync analyze_rna_structure performs real analysis.",
+    "submit_rna_inverse_folding passes --pdb-file/--sampling-steps/--device (src/server.py:356-364) but scripts/rna_inverse_folding.py:480-510 takes pdb_file as a positional and has no --sampling-steps/--device: job exits 2 (argparse). Running the script directly in the image works (mock output).",
+    "Local env/ lacks torch_cluster, so scripts/rna_inverse_folding.py (import torch_cluster) cannot even start locally; the image installs torch-cluster 1.6.3 (torch 2.4.1 CPU).",
+    "Scripts default to cwd-relative output dirs (output_rna_*); in the image /app and those dirs are world-writable so non-root runs work, but outputs land inside the container unless output_file/output_dir is given as a mounted absolute path.",
+    "Server prints to stdout (non-JSON lines); MCP clients tolerate it."
+  ],
+  "status": "success"
+}
