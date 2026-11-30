@@ -33,6 +33,7 @@ ENV HOME=/tmp \
     MPLCONFIGDIR=/tmp/matplotlib \
     NUMBA_CACHE_DIR=/tmp/numba_cache \
     TORCHINDUCTOR_CACHE_DIR=/tmp/torch_cache \
+    RIBODIFFUSION_JOBS_DIR=/app/jobs \
     PATH=/app/env/bin:$PATH
 ENTRYPOINT []
 CMD ["/app/env/bin/python", "src/server.py"]
